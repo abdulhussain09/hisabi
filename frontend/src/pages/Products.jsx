@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api, { IMAGE_BASE_URL, getImageUrl } from '../api/axios';
 import { formatCurrency } from '../utils/currencyUtils';
-import { Plus, Edit, Trash2, Search, X, Package, Upload, FolderPlus, ArrowLeft, Tag, Pencil, Check } from 'lucide-react';
+import { Plus, Edit, Trash2, Search, X, Package, Upload, FolderPlus, ArrowLeft, Tag, Pencil, Check, AlertTriangle, Lock } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTranslation } from 'react-i18next';
 
@@ -61,30 +61,50 @@ const CategoryModal = ({ onClose, onCreated }) => {
 };
 
 /* ─── Product Form Modal ──────────────────────────────────────────── */
-const ProductModal = ({ editingProduct, categoryId, onClose, onSuccess, currency, isAdmin }) => {
+const GST_RATE_PRESETS = [0, 5, 12, 18, 28];
+
+const ProductModal = ({ editingProduct, categoryId, onClose, onSuccess, currency, isAdmin, isDemo, shop }) => {
     const { t } = useTranslation();
+    const country = (shop?.country || 'AE').toUpperCase();
+    const isTaxSupported = (country === 'IN' && shop?.gst_enabled !== false) || (country === 'AE' && shop?.vat_enabled !== false);
+    const defaultRatePct = country === 'IN' ? '18' : (country === 'AE' ? '5' : '0');
+
     const [formData, setFormData] = useState({
         name: '',
+        sku: '',
         barcode: '',
+        unit: 'PCS',
+        hsn_sac: '',
         cost_price: 0,
         selling_price: 0,
         mrp: 0,
         stock_quantity: 0,
         tax_category: 'standard',
+        tax_rate_pct: isTaxSupported ? defaultRatePct : '0',
+        tax_pricing_mode: shop?.default_tax_pricing_mode || (country === 'IN' ? 'inclusive' : 'exclusive')
     });
     const [selectedFile, setSelectedFile] = useState(null);
     const [previewUrl, setPreviewUrl] = useState(null);
 
     useEffect(() => {
         if (editingProduct) {
+            const rawRate = editingProduct.tax_rate;
+            const ratePct = rawRate !== null && rawRate !== undefined && rawRate !== ''
+                ? String(Math.round((Number(rawRate) > 1 ? Number(rawRate) : Number(rawRate) * 100) * 100) / 100)
+                : '';
             setFormData({
                 name: editingProduct.name,
+                sku: editingProduct.sku || '',
                 barcode: editingProduct.barcode || '',
+                unit: editingProduct.unit || 'PCS',
+                hsn_sac: editingProduct.hsn_sac || '',
                 cost_price: editingProduct.cost_price,
                 selling_price: editingProduct.selling_price,
                 mrp: editingProduct.mrp || 0,
                 stock_quantity: editingProduct.stock_quantity,
                 tax_category: editingProduct.tax_category || 'standard',
+                tax_rate_pct: ratePct,
+                tax_pricing_mode: editingProduct.tax_pricing_mode || ''
             });
             setPreviewUrl(editingProduct.image_path ? getImageUrl(editingProduct.image_path) : null);
         }
@@ -98,14 +118,33 @@ const ProductModal = ({ editingProduct, categoryId, onClose, onSuccess, currency
     const handleSubmit = async (e) => {
         e.preventDefault();
         try {
+            if (isDemo && editingProduct) {
+                await api.put(`/products/${editingProduct.id}`, {
+                    selling_price: Number(formData.selling_price)
+                });
+                onSuccess();
+                onClose();
+                return;
+            }
             const data = new FormData();
             data.append('name', formData.name);
-            data.append('barcode', formData.barcode);
+            data.append('sku', formData.sku || '');
+            data.append('barcode', formData.barcode || '');
+            data.append('unit', formData.unit || 'PCS');
+            data.append('hsn_sac', formData.hsn_sac || '');
             data.append('cost_price', formData.cost_price);
             data.append('selling_price', formData.selling_price);
             data.append('mrp', formData.mrp || 0);
             data.append('stock_quantity', formData.stock_quantity);
             data.append('tax_category', formData.tax_category || 'standard');
+            if (formData.tax_category !== 'standard') {
+                data.append('tax_rate', '0');
+            } else if (formData.tax_rate_pct !== '' && formData.tax_rate_pct !== null && formData.tax_rate_pct !== undefined) {
+                data.append('tax_rate', String(Number(formData.tax_rate_pct) / 100));
+            } else {
+                data.append('tax_rate', '');
+            }
+            data.append('tax_pricing_mode', formData.tax_pricing_mode || '');
             if (categoryId) data.append('category_id', categoryId);
             if (selectedFile) data.append('image', selectedFile);
 
@@ -125,11 +164,17 @@ const ProductModal = ({ editingProduct, categoryId, onClose, onSuccess, currency
         <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
             <div className="modal-box max-w-lg max-h-[90vh] overflow-y-auto">
                 <div className="modal-header sticky top-0 bg-white z-10">
-                    <h2 className="modal-title">{editingProduct ? t('products.edit') : t('products.new')}</h2>
+                    <h2 className="modal-title">{editingProduct ? (isDemo ? 'Edit Demo Selling Price' : t('products.edit')) : t('products.new')}</h2>
                     <button onClick={onClose} className="btn-icon"><X className="w-4 h-4" /></button>
                 </div>
                 <form onSubmit={handleSubmit}>
                     <div className="modal-body">
+                        {isDemo && (
+                            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800 flex items-center gap-2">
+                                <Lock className="w-4 h-4 flex-shrink-0" />
+                                <span>Demo Account: Only the Selling Price may be modified. Product details, SKUs, tax configuration, and stock are protected.</span>
+                            </div>
+                        )}
                         {/* Image upload */}
                         <div className="flex items-center gap-4">
                             <div className="h-20 w-20 rounded-2xl bg-slate-50 border-2 border-dashed border-slate-200 flex items-center justify-center overflow-hidden relative flex-shrink-0">
@@ -138,52 +183,136 @@ const ProductModal = ({ editingProduct, categoryId, onClose, onSuccess, currency
                                 ) : (
                                     <Upload className="h-7 w-7 text-slate-300" />
                                 )}
-                                <input type="file" accept="image/*" onChange={handleFileChange} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+                                {!isDemo && (
+                                    <input type="file" accept="image/*" onChange={handleFileChange} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+                                )}
                             </div>
                             <div>
                                 <p className="text-sm font-bold text-gray-700">{t('products.image')}</p>
-                                <p className="text-xs text-gray-400 mt-0.5">{t('products.upload_photo')}</p>
+                                <p className="text-xs text-gray-400 mt-0.5">{isDemo ? 'Locked in Demo Mode' : t('products.upload_photo')}</p>
                             </div>
                         </div>
 
                         <div>
                             <label className="form-label">{t('products.name')}</label>
-                            <input className="input-field" type="text" required value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder={t('products.name_placeholder')} />
+                            <input className="input-field disabled:bg-slate-100 disabled:text-slate-500" type="text" required disabled={isDemo} value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} placeholder={t('products.name_placeholder')} />
                         </div>
-                        <div>
-                            <label className="form-label">{t('products.barcode')}</label>
-                            <input className="input-field" type="text" value={formData.barcode} onChange={(e) => setFormData({ ...formData, barcode: e.target.value })} placeholder={t('products.barcode_placeholder')} />
-                        </div>
-                        <div>
-                            <label className="form-label">{t('products.stock')}</label>
-                            <input className="input-field" type="number" required value={formData.stock_quantity} onChange={(e) => setFormData({ ...formData, stock_quantity: parseInt(e.target.value) })} />
-                        </div>
+
                         <div className="grid grid-cols-2 gap-4">
                             <div>
-                                <label className="form-label">{t('products.cost')}</label>
-                                <input className="input-field" type="number" step="0.001" required value={formData.cost_price} onChange={(e) => setFormData({ ...formData, cost_price: parseFloat(e.target.value) })} />
+                                <label className="form-label">SKU</label>
+                                <input className="input-field disabled:bg-slate-100 disabled:text-slate-500" type="text" disabled={isDemo} value={formData.sku} onChange={(e) => setFormData({ ...formData, sku: e.target.value })} placeholder="e.g. SKU-1001" />
                             </div>
                             <div>
-                                <label className="form-label">{t('products.selling')}</label>
-                                <input className="input-field" type="number" step="0.001" required value={formData.selling_price} onChange={(e) => setFormData({ ...formData, selling_price: parseFloat(e.target.value) })} />
+                                <label className="form-label">{t('products.barcode')}</label>
+                                <input className="input-field disabled:bg-slate-100 disabled:text-slate-500" type="text" disabled={isDemo} value={formData.barcode} onChange={(e) => setFormData({ ...formData, barcode: e.target.value })} placeholder={t('products.barcode_placeholder')} />
                             </div>
                         </div>
-                        <div>
-                            <label className="form-label">{t('products.mrp')}</label>
-                            <input className="input-field" type="number" step="0.001" value={formData.mrp} onChange={(e) => setFormData({ ...formData, mrp: parseFloat(e.target.value) })} placeholder="Maximum Retail Price" />
+
+                        <div className="grid grid-cols-3 gap-4">
+                            <div>
+                                <label className="form-label">Unit</label>
+                                <select className="input-field disabled:bg-slate-100 disabled:text-slate-500" disabled={isDemo} value={formData.unit} onChange={(e) => setFormData({ ...formData, unit: e.target.value })}>
+                                    <option value="PCS">PCS</option>
+                                    <option value="NOS">NOS</option>
+                                    <option value="BOX">BOX</option>
+                                    <option value="PKT">PKT</option>
+                                    <option value="SET">SET</option>
+                                    <option value="KG">KG</option>
+                                    <option value="LTR">LTR</option>
+                                    <option value="MTR">MTR</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="form-label">HSN / SAC</label>
+                                <input className="input-field disabled:bg-slate-100 disabled:text-slate-500" type="text" disabled={isDemo} value={formData.hsn_sac} onChange={(e) => setFormData({ ...formData, hsn_sac: e.target.value })} placeholder="e.g. 8517" />
+                            </div>
+                            <div>
+                                <label className="form-label">{t('products.stock')}</label>
+                                <input className="input-field disabled:bg-slate-100 disabled:text-slate-500" type="number" required disabled={isDemo} value={formData.stock_quantity} onChange={(e) => setFormData({ ...formData, stock_quantity: parseInt(e.target.value, 10) || 0 })} />
+                            </div>
                         </div>
-                        <div>
-                            <label className="form-label">Tax Category</label>
-                            <select
-                                className="input-field"
-                                value={formData.tax_category || 'standard'}
-                                onChange={(e) => setFormData({ ...formData, tax_category: e.target.value })}
-                            >
-                                <option value="standard">Standard Tax (5% UAE / 18% IN)</option>
-                                <option value="zero_rated">Zero-Rated (0%)</option>
-                                <option value="exempt">Exempt (0%)</option>
-                            </select>
+
+                        <div className="grid grid-cols-3 gap-4">
+                            <div>
+                                <label className="form-label">{t('products.cost')}</label>
+                                <input className="input-field disabled:bg-slate-100 disabled:text-slate-500" type="number" step="0.001" required disabled={isDemo} value={formData.cost_price} onChange={(e) => setFormData({ ...formData, cost_price: parseFloat(e.target.value) || 0 })} />
+                            </div>
+                            <div>
+                                <label className="form-label">{t('products.selling')} {isDemo && <span className="text-[10px] text-blue-600 font-black">(Editable)</span>}</label>
+                                <input className="input-field border-blue-400 focus:border-blue-600" type="number" min="0" step="0.001" required value={formData.selling_price} onChange={(e) => setFormData({ ...formData, selling_price: e.target.value === '' ? '' : parseFloat(e.target.value) })} />
+                            </div>
+                            <div>
+                                <label className="form-label">{t('products.mrp')}</label>
+                                <input className="input-field disabled:bg-slate-100 disabled:text-slate-500" type="number" step="0.001" disabled={isDemo} value={formData.mrp} onChange={(e) => setFormData({ ...formData, mrp: parseFloat(e.target.value) || 0 })} placeholder="Optional" />
+                            </div>
                         </div>
+
+                        {country !== 'KW' && (
+                            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="form-label">Tax Category</label>
+                                        <select
+                                            disabled={isDemo}
+                                            className="input-field bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                            value={formData.tax_category || 'standard'}
+                                            onChange={(e) => setFormData({ ...formData, tax_category: e.target.value })}
+                                        >
+                                            <option value="standard">Taxable (Standard)</option>
+                                            <option value="zero_rated">Zero-Rated (0%)</option>
+                                            <option value="exempt">Exempt (0%)</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="form-label">Pricing Mode</label>
+                                        <select
+                                            disabled={isDemo}
+                                            className="input-field bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                            value={formData.tax_pricing_mode || ''}
+                                            onChange={(e) => setFormData({ ...formData, tax_pricing_mode: e.target.value })}
+                                        >
+                                            <option value="">-- Select Mode --</option>
+                                            <option value="exclusive">Exclusive (Tax Added)</option>
+                                            <option value="inclusive">Inclusive (Tax Included)</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                {formData.tax_category === 'standard' && (
+                                    <div>
+                                        <div className="flex items-center justify-between mb-1">
+                                            <label className="form-label mb-0">{country === 'IN' ? 'GST Rate (%)' : 'VAT Rate (%)'}</label>
+                                            {!isDemo && (
+                                                <div className="flex items-center gap-1">
+                                                    {(country === 'IN' ? GST_RATE_PRESETS : [0, 5]).map((preset) => (
+                                                        <button
+                                                            key={preset}
+                                                            type="button"
+                                                            onClick={() => setFormData({ ...formData, tax_rate_pct: String(preset) })}
+                                                            className={`px-2 py-0.5 rounded-md text-[11px] font-bold border transition-all ${String(formData.tax_rate_pct) === String(preset) ? 'bg-[#024282] text-white border-[#024282]' : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'}`}
+                                                        >
+                                                            {preset}%
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                        <input
+                                            disabled={isDemo}
+                                            className="input-field bg-white disabled:bg-slate-100 disabled:text-slate-500"
+                                            type="number"
+                                            step="0.01"
+                                            min="0"
+                                            max="100"
+                                            value={formData.tax_rate_pct}
+                                            onChange={(e) => setFormData({ ...formData, tax_rate_pct: e.target.value })}
+                                            placeholder={country === 'IN' ? 'e.g. 5, 12, 18, 28' : 'e.g. 5'}
+                                        />
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
                     <div className="modal-footer">
                         <button type="button" onClick={onClose} className="btn-ghost flex-1">{t('common.cancel')}</button>
@@ -197,15 +326,19 @@ const ProductModal = ({ editingProduct, categoryId, onClose, onSuccess, currency
     );
 };
 
-const ProductTable = ({ products, isAdmin, currency, onEdit, onDelete }) => {
+const ProductTable = ({ products, isAdmin, isDemo, currency, shop, onEdit, onDelete }) => {
     const { t } = useTranslation();
+    const country = (shop?.country || 'AE').toUpperCase();
+    const isTaxActive = (country === 'IN' && shop?.gst_enabled !== false) || (country === 'AE' && shop?.vat_enabled !== false);
+
     return (
         <div className="overflow-x-auto">
             <table className="data-table">
                 <thead>
                     <tr>
                         <th>{t('common.name')}</th>
-                        <th>{t('products.barcode')}</th>
+                        <th>SKU / {t('products.barcode')}</th>
+                        {country !== 'KW' && <th>HSN / Tax</th>}
                         <th className="text-right">{t('common.price')}</th>
                         <th className="text-right">{t('products.mrp')}</th>
                         {isAdmin && <th className="text-right">{t('products.cost')}</th>}
@@ -216,7 +349,7 @@ const ProductTable = ({ products, isAdmin, currency, onEdit, onDelete }) => {
                 <tbody>
                     {products.length === 0 ? (
                         <tr>
-                            <td colSpan={isAdmin ? 7 : 5}>
+                            <td colSpan={isAdmin ? (country !== 'KW' ? 8 : 7) : (country !== 'KW' ? 6 : 5)}>
                                 <div className="empty-state">
                                     <div className="empty-icon"><Package className="w-5 h-5" /></div>
                                     <p className="empty-title">{t('products.no_products')}</p>
@@ -225,7 +358,15 @@ const ProductTable = ({ products, isAdmin, currency, onEdit, onDelete }) => {
                             </td>
                         </tr>
                     ) : (
-                        products.map((product) => (
+                        products.map((product) => {
+                            const rawRate = product.tax_rate;
+                            const missingTaxConfig = isTaxActive && (product.tax_category || 'standard') === 'standard' && (
+                                rawRate === null || rawRate === undefined || rawRate === '' || (!product.tax_pricing_mode && !shop?.default_tax_pricing_mode)
+                            );
+                            const rateDisplay = rawRate !== null && rawRate !== undefined && rawRate !== ''
+                                ? `${Math.round((Number(rawRate) > 1 ? Number(rawRate) : Number(rawRate) * 100) * 100) / 100}%`
+                                : '—';
+                            return (
                             <tr key={product.id}>
                                 <td>
                                     <div className="flex items-center gap-3">
@@ -238,10 +379,37 @@ const ProductTable = ({ products, isAdmin, currency, onEdit, onDelete }) => {
                                                 </div>
                                             )}
                                         </div>
-                                        <span className="text-sm font-bold text-gray-900">{product.name}</span>
+                                        <div>
+                                            <span className="text-sm font-bold text-gray-900 block">{product.name}</span>
+                                            {product.description && (
+                                                <span className="text-[11px] text-slate-400 block max-w-xs truncate">{product.description}</span>
+                                            )}
+                                            <span className="text-[11px] font-semibold text-gray-400">{product.unit || 'PCS'}</span>
+                                        </div>
                                     </div>
                                 </td>
-                                <td><span className="font-mono text-xs text-gray-400">{product.barcode || '—'}</span></td>
+                                <td>
+                                    <div className="font-mono text-xs text-gray-500">
+                                        {product.sku && <span className="font-bold text-slate-700 block">{product.sku}</span>}
+                                        <span className="text-gray-400">{product.barcode || (!product.sku ? '—' : '')}</span>
+                                    </div>
+                                </td>
+                                {country !== 'KW' && (
+                                    <td>
+                                        {missingTaxConfig ? (
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                                <AlertTriangle className="w-3 h-3" /> Needs Tax Config
+                                            </span>
+                                        ) : (
+                                            <div className="text-xs">
+                                                {product.hsn_sac && <span className="font-mono text-slate-500 block">HSN {product.hsn_sac}</span>}
+                                                <span className="font-bold text-slate-700">
+                                                    {product.tax_category === 'exempt' ? 'Exempt' : product.tax_category === 'zero_rated' ? '0%' : `${rateDisplay} · ${(product.tax_pricing_mode || shop?.default_tax_pricing_mode || 'excl') === 'inclusive' ? 'Incl' : 'Excl'}`}
+                                                </span>
+                                            </div>
+                                        )}
+                                    </td>
+                                )}
                                 <td className="text-right font-bold text-gray-900">{formatCurrency(product.selling_price, currency, true)}</td>
                                 <td className="text-right">
                                     {product.mrp ? (
@@ -262,13 +430,16 @@ const ProductTable = ({ products, isAdmin, currency, onEdit, onDelete }) => {
                                 {isAdmin && (
                                     <td>
                                         <div className="flex items-center justify-end gap-1">
-                                            <button onClick={() => onEdit(product)} className="btn-icon"><Edit className="w-3.5 h-3.5" /></button>
-                                            <button onClick={() => onDelete(product.id)} className="btn p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg"><Trash2 className="w-3.5 h-3.5" /></button>
+                                            <button onClick={() => onEdit(product)} title={isDemo ? 'Edit Selling Price' : 'Edit Product'} className="btn-icon"><Edit className="w-3.5 h-3.5" /></button>
+                                            {!isDemo && (
+                                                <button onClick={() => onDelete(product.id)} className="btn p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg"><Trash2 className="w-3.5 h-3.5" /></button>
+                                            )}
                                         </div>
                                     </td>
                                 )}
                             </tr>
-                        ))
+                            );
+                        })
                     )}
                 </tbody>
             </table>
@@ -277,7 +448,7 @@ const ProductTable = ({ products, isAdmin, currency, onEdit, onDelete }) => {
 };
 
 /* ─── Category View ───────────────────────────────────────────────── */
-const CategoryView = ({ category, isAdmin, currency, onBack }) => {
+const CategoryView = ({ category, isAdmin, isDemo, currency, shop, onBack }) => {
     const { t } = useTranslation();
     const [products, setProducts] = useState([]);
     const [search, setSearch] = useState('');
@@ -317,7 +488,7 @@ const CategoryView = ({ category, isAdmin, currency, onBack }) => {
                         <p className="page-subtitle">{t('products.category_subtitle')}</p>
                     </div>
                 </div>
-                {isAdmin && (
+                {isAdmin && !isDemo && (
                     <button onClick={openAdd} className="btn-primary flex-shrink-0">
                         <Plus className="w-4 h-4" /> {t('products.add_new')}
                     </button>
@@ -332,7 +503,7 @@ const CategoryView = ({ category, isAdmin, currency, onBack }) => {
                         <input className="input-with-icon text-sm" placeholder={t('products.search_placeholder')} value={search} onChange={(e) => setSearch(e.target.value)} />
                     </div>
                 </div>
-                <ProductTable products={products} isAdmin={isAdmin} currency={currency} onEdit={openEdit} onDelete={handleDelete} />
+                <ProductTable products={products} isAdmin={isAdmin} isDemo={isDemo} currency={currency} shop={shop} onEdit={openEdit} onDelete={handleDelete} />
             </div>
 
             {isProductModalOpen && (
@@ -343,6 +514,8 @@ const CategoryView = ({ category, isAdmin, currency, onBack }) => {
                     onSuccess={fetchProducts}
                     currency={currency}
                     isAdmin={isAdmin}
+                    isDemo={isDemo}
+                    shop={shop}
                 />
             )}
         </div>
@@ -354,9 +527,10 @@ const Products = () => {
     const { user } = useAuth();
     const { t } = useTranslation();
     const isAdmin = user?.role === 'admin';
+    const isDemo = Boolean(user?.shop?.is_demo || user?.is_demo);
     const currency = user?.shop?.currency;
     const currentPlan = user?.shop?.plan || 'free';
-    const isFreePlan = currentPlan === 'free';
+    const isFreePlan = currentPlan === 'free' && !isDemo;
 
     const [products, setProducts] = useState([]);
     const [categories, setCategories] = useState([]);
@@ -422,7 +596,9 @@ const Products = () => {
             <CategoryView
                 category={selectedCategory}
                 isAdmin={isAdmin}
+                isDemo={isDemo}
                 currency={currency}
+                shop={user?.shop}
                 onBack={() => setSelectedCategory(null)}
             />
         );
@@ -439,7 +615,7 @@ const Products = () => {
                         <p className="page-subtitle">{products.length} {t('nav.products')} · {categories.length} {t('nav.categories')}</p>
                     </div>
                 </div>
-                {isAdmin && (
+                {isAdmin && !isDemo && (
                     <div className="flex items-center gap-3">
                         <button
                             onClick={() => setIsCategoryModalOpen(true)}
@@ -453,6 +629,24 @@ const Products = () => {
                     </div>
                 )}
             </div>
+
+            {isDemo && (
+                <div className="bg-amber-50/90 border border-amber-200 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                        <div className="p-2 rounded-lg bg-amber-100 text-amber-700">
+                            <Lock className="w-4 h-4" />
+                        </div>
+                        <div>
+                            <p className="text-sm font-black text-amber-900">
+                                Demo Catalogue ({products.length} / 7 Products)
+                            </p>
+                            <p className="text-xs font-semibold text-amber-800">
+                                Predefined catalogue is protected in Demo Mode. You can edit selling prices only; adding, deleting, or changing product metadata/stock is disabled.
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* ── Plan Limit Warning (Free only) ── */}
             {isFreePlan && (
@@ -496,7 +690,7 @@ const Products = () => {
                                     className="relative flex-shrink-0 group"
                                 >
                                     {/* Admin action buttons overlay */}
-                                    {isAdmin && (
+                                    {isAdmin && !isDemo && (
                                         <>
                                             {/* Delete */}
                                             <button
@@ -580,7 +774,9 @@ const Products = () => {
                 <ProductTable
                     products={categories.length > 0 ? uncategorizedProducts : products}
                     isAdmin={isAdmin}
+                    isDemo={isDemo}
                     currency={currency}
+                    shop={user?.shop}
                     onEdit={openEdit}
                     onDelete={handleDelete}
                 />
@@ -604,6 +800,8 @@ const Products = () => {
                         onSuccess={fetchProducts}
                         currency={currency}
                         isAdmin={isAdmin}
+                        isDemo={isDemo}
+                        shop={user?.shop}
                     />
                 )
             }

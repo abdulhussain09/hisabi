@@ -11,12 +11,12 @@
 
 'use strict';
 
-const fs   = require('fs');
+const fs = require('fs');
 const path = require('path');
 const QRCode = require('qrcode');
 
 // ── Paths ────────────────────────────────────────────────────────────────────
-const FRONTEND_ROOT   = path.resolve(__dirname, '../../../frontend/src');
+const FRONTEND_ROOT = path.resolve(__dirname, '../../../frontend/src');
 const TAILWIND_CSS_PATH = path.join(__dirname, 'invoice-tailwind.css');
 
 // ── Pre-built Tailwind CSS ───────────────────────────────────────────────────
@@ -43,14 +43,26 @@ const PRINT_CSS = `
 // ── Babel register (transpile JSX / ES modules on-the-fly) ──────────────────
 //    Must happen BEFORE any JSX file is require()'d.
 let babelRegistered = false;
-function ensureBabel() {
+async function ensureBabel() {
     if (babelRegistered) return;
     babelRegistered = true;
-    require('@babel/register').default({
+    let registerFn;
+    try {
+        const mod = require('@babel/register');
+        registerFn = mod.default || mod;
+    } catch (err) {
+        if (err.code === 'ERR_REQUIRE_ESM') {
+            const mod = await import('@babel/register');
+            registerFn = mod.default?.default || mod.default || mod;
+        } else {
+            throw err;
+        }
+    }
+    registerFn({
         extensions: ['.js', '.jsx'],
         presets: [
-            [require.resolve(path.resolve(__dirname, '../../node_modules/@babel/preset-env')), { targets: { node: 'current' }, modules: 'commonjs' }],
-            [require.resolve(path.resolve(__dirname, '../../node_modules/@babel/preset-react')), { runtime: 'automatic' }],
+            [path.resolve(__dirname, '../../node_modules/@babel/preset-env'), { targets: { node: 'current' }, modules: 'commonjs' }],
+            [path.resolve(__dirname, '../../node_modules/@babel/preset-react'), { runtime: 'automatic' }],
         ],
         only: [
             // Transpile the frontend JSX source tree
@@ -94,7 +106,7 @@ const _origLoad = Module._load.bind(Module);
 let _patchApplied = false;
 
 // Pre-resolve the backend's React paths once
-const BACKEND_REACT     = path.resolve(__dirname, '../../node_modules/react');
+const BACKEND_REACT = path.resolve(__dirname, '../../node_modules/react');
 const BACKEND_REACT_DOM = path.resolve(__dirname, '../../node_modules/react-dom');
 
 function applyModulePatch() {
@@ -160,22 +172,29 @@ function applyModulePatch() {
  * @returns {Promise<string>} Complete HTML document for Chrome to print
  */
 async function renderInvoiceToHTML(invoice, shop) {
-    ensureBabel();
+    await ensureBabel();
     applyModulePatch();
 
     const country = invoice.country || shop?.country || 'AE';
 
-    // ── 1. Run the calculation engine (same as InvoiceRenderer.jsx does) ────
-    const { calculateInvoice } = require('../utils/invoiceCalculationEngine');
-    const calculation = calculateInvoice({
-        items: invoice.items || [],
-        shop: { ...shop, country },
-        globalDiscount: invoice.discount || 0,
-        paidAmount: invoice.paid_amount || 0,
-        sellerState: invoice.seller_address_snapshot || shop?.address || '',
-        buyerState: invoice.place_of_supply_state || invoice.customer_address || '',
-        reverseCharge: Boolean(invoice.reverse_charge),
-    });
+    // ── 1. Reconstruct historical snapshot (or calculate if unsaved draft) ─
+    const { calculateInvoice, buildViewModelFromPersistedInvoice } = require('../utils/invoiceCalculationEngine');
+    const calculation = invoice?.id || invoice?._isPersisted
+        ? buildViewModelFromPersistedInvoice(invoice, shop)
+        : calculateInvoice({
+            items: invoice.items || [],
+            shop: { ...shop, country },
+            globalDiscount: invoice.discount || 0,
+            paidAmount: invoice.paid_amount || 0,
+            sellerState: shop?.state || invoice.seller_address_snapshot || shop?.address || '',
+            buyerState: invoice.place_of_supply_state || '',
+            buyerCode: invoice.place_of_supply_code || '',
+            buyerTaxId: invoice.buyer_tax_id || '',
+            buyerAddress: invoice.customer_address || '',
+            isCounterSale: Boolean(invoice.is_counter_sale),
+            reverseCharge: Boolean(invoice.reverse_charge),
+            strict: false
+        });
 
     // ── 2. Pre-build QR data URL (async, before render) ─────────────────────
     const { totals } = calculation;

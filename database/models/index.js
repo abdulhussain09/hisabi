@@ -21,6 +21,8 @@ const Advertisement = require('./Advertisement');
 const Announcement = require('./Announcement');
 const ActivityLog = require('./ActivityLog');
 const InvoiceRevision = require('./InvoiceRevision');
+const CreditNote = require('./CreditNote');
+const CreditNoteItem = require('./CreditNoteItem');
 
 // ─── ALL ASSOCIATIONS (single source of truth) ────────────────────────
 // ... (lines omitted for brevity, but I will target specific insertion points)
@@ -120,6 +122,20 @@ Invoice.hasMany(InvoiceRevision, { foreignKey: 'invoice_id', as: 'revisions', on
 InvoiceRevision.belongsTo(Invoice, { foreignKey: 'invoice_id' });
 User.hasMany(InvoiceRevision, { foreignKey: 'changed_by' });
 InvoiceRevision.belongsTo(User, { foreignKey: 'changed_by', as: 'changedBy' });
+
+// CreditNote & CreditNoteItem associations
+Shop.hasMany(CreditNote, { foreignKey: 'shop_id' });
+CreditNote.belongsTo(Shop, { foreignKey: 'shop_id', onDelete: 'CASCADE' });
+Invoice.hasMany(CreditNote, { foreignKey: 'invoice_id', as: 'creditNotes', onDelete: 'RESTRICT' });
+CreditNote.belongsTo(Invoice, { foreignKey: 'invoice_id', as: 'invoice' });
+CreditNote.hasMany(CreditNoteItem, { foreignKey: 'credit_note_id', as: 'items', onDelete: 'CASCADE' });
+CreditNoteItem.belongsTo(CreditNote, { foreignKey: 'credit_note_id' });
+InvoiceItem.hasMany(CreditNoteItem, { foreignKey: 'invoice_item_id', as: 'creditNoteItems' });
+CreditNoteItem.belongsTo(InvoiceItem, { foreignKey: 'invoice_item_id', as: 'invoiceItem' });
+Product.hasMany(CreditNoteItem, { foreignKey: 'product_id' });
+CreditNoteItem.belongsTo(Product, { foreignKey: 'product_id', as: 'product' });
+User.hasMany(CreditNote, { foreignKey: 'created_by' });
+CreditNote.belongsTo(User, { foreignKey: 'created_by', as: 'createdBy' });
 
 // ─── Database Sync ────────────────────────────────────────────────────
 const syncDatabase = async () => {
@@ -230,6 +246,58 @@ const syncDatabase = async () => {
                 FROM "products" p
                 WHERE ii."product_id" = p."id" AND ii."item_name" IS NULL;
             `);
+
+            // Additive v2 GST/POS columns (non-destructive; legacy products keep NULL tax_rate/pricing_mode; legacy invoices stay calculation_version = 1)
+            await sequelize.query(`
+                ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "sku" VARCHAR(50);
+                ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "unit" VARCHAR(20) NOT NULL DEFAULT 'PCS';
+                ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "hsn_sac" VARCHAR(20);
+                ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "is_bundle" BOOLEAN NOT NULL DEFAULT false;
+                ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "tax_rate" DECIMAL(6,4);
+                ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "tax_pricing_mode" VARCHAR(20);
+
+                ALTER TABLE "shops" ADD COLUMN IF NOT EXISTS "state" VARCHAR(100);
+                ALTER TABLE "shops" ADD COLUMN IF NOT EXISTS "default_tax_pricing_mode" VARCHAR(20);
+                ALTER TABLE "shops" ADD COLUMN IF NOT EXISTS "round_off_mode" VARCHAR(20);
+
+                UPDATE "shops"
+                SET "round_off_mode" = CASE WHEN "country" = 'IN' THEN 'nearest' ELSE 'none' END
+                WHERE "round_off_mode" IS NULL;
+
+                ALTER TABLE "shops" ALTER COLUMN "round_off_mode" SET DEFAULT 'none';
+
+                ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "taxable_total" DECIMAL(12,3);
+                ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "item_discount_total" DECIMAL(12,3) NOT NULL DEFAULT 0;
+                ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "cgst_total" DECIMAL(12,3) NOT NULL DEFAULT 0;
+                ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "sgst_total" DECIMAL(12,3) NOT NULL DEFAULT 0;
+                ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "igst_total" DECIMAL(12,3) NOT NULL DEFAULT 0;
+                ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "round_off" DECIMAL(12,3) NOT NULL DEFAULT 0;
+                ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "discount_code" VARCHAR(50);
+                ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "coupon_discount_amount" DECIMAL(12,3) NOT NULL DEFAULT 0;
+                ALTER TABLE "invoices" ADD COLUMN IF NOT EXISTS "calculation_version" INTEGER NOT NULL DEFAULT 1;
+
+                ALTER TABLE "invoice_items" ADD COLUMN IF NOT EXISTS "entered_unit_price" DECIMAL(12,3);
+                ALTER TABLE "invoice_items" ADD COLUMN IF NOT EXISTS "tax_pricing_mode" VARCHAR(20) NOT NULL DEFAULT 'exclusive';
+                ALTER TABLE "invoice_items" ADD COLUMN IF NOT EXISTS "is_rate_overridden" BOOLEAN NOT NULL DEFAULT false;
+                ALTER TABLE "invoice_items" ADD COLUMN IF NOT EXISTS "invoice_discount_allocated" DECIMAL(12,3) NOT NULL DEFAULT 0;
+                ALTER TABLE "invoice_items" ADD COLUMN IF NOT EXISTS "rcm_tax_amount" DECIMAL(12,3) NOT NULL DEFAULT 0;
+
+                ALTER TABLE "discount_codes" ADD COLUMN IF NOT EXISTS "tax_scope" VARCHAR(20) NOT NULL DEFAULT 'pre_tax';
+
+                ALTER TABLE "shops" ADD COLUMN IF NOT EXISTS "is_demo" BOOLEAN NOT NULL DEFAULT false;
+                ALTER TABLE "shops" ADD COLUMN IF NOT EXISTS "demo_invoices_used" INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE "shops" ADD COLUMN IF NOT EXISTS "demo_invoice_limit" INTEGER NOT NULL DEFAULT 10;
+
+                ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "is_demo" BOOLEAN NOT NULL DEFAULT false;
+
+                ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "description" TEXT;
+                ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "demo_catalog_key" VARCHAR(50);
+                ALTER TABLE "products" ADD COLUMN IF NOT EXISTS "demo_default_price" DECIMAL(12,3);
+
+                CREATE UNIQUE INDEX IF NOT EXISTS "products_shop_demo_catalog_key_uidx"
+                ON "products" ("shop_id", "demo_catalog_key")
+                WHERE "demo_catalog_key" IS NOT NULL;
+            `);
         } catch (e) {
             console.warn('Pre-sync migration notice:', e.message);
         }
@@ -253,5 +321,6 @@ module.exports = {
     Customer, Supplier, Expense,
     PurchaseOrder, PurchaseOrderItem,
     Return, StockAdjustment, DiscountCode, SalesTarget, DuePayment,
-    SuperAdmin, Advertisement, Announcement, ActivityLog
+    SuperAdmin, Advertisement, Announcement, ActivityLog,
+    CreditNote, CreditNoteItem
 };

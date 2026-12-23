@@ -20,9 +20,31 @@ const Product = sequelize.define('Product', {
         type: DataTypes.STRING(100),
         allowNull: false
     },
+    description: {
+        type: DataTypes.TEXT,
+        allowNull: true
+    },
     barcode: {
         type: DataTypes.STRING(50),
         allowNull: true
+    },
+    sku: {
+        type: DataTypes.STRING(50),
+        allowNull: true
+    },
+    unit: {
+        type: DataTypes.STRING(20),
+        allowNull: false,
+        defaultValue: 'PCS'
+    },
+    hsn_sac: {
+        type: DataTypes.STRING(20),
+        allowNull: true
+    },
+    is_bundle: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false
     },
     cost_price: {
         type: DataTypes.DECIMAL(12, 3),
@@ -59,6 +81,22 @@ const Product = sequelize.define('Product', {
         type: DataTypes.ENUM('standard', 'zero_rated', 'exempt'),
         allowNull: false,
         defaultValue: 'standard'
+    },
+    tax_rate: {
+        type: DataTypes.DECIMAL(6, 4),
+        allowNull: true // Nullable to avoid destructive backfill on legacy products
+    },
+    tax_pricing_mode: {
+        type: DataTypes.STRING(20),
+        allowNull: true // 'inclusive' | 'exclusive'; null requires explicit config on taxable items
+    },
+    demo_catalog_key: {
+        type: DataTypes.STRING(50),
+        allowNull: true
+    },
+    demo_default_price: {
+        type: DataTypes.DECIMAL(12, 3),
+        allowNull: true
     }
 }, {
     tableName: 'products',
@@ -68,6 +106,9 @@ const Product = sequelize.define('Product', {
     indexes: [
         {
             fields: ['shop_id', 'barcode']
+        },
+        {
+            fields: ['shop_id', 'demo_catalog_key']
         }
     ]
 });

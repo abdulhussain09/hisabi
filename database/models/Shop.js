@@ -15,6 +15,10 @@ const Shop = sequelize.define('Shop', {
         type: DataTypes.TEXT,
         allowNull: true
     },
+    state: {
+        type: DataTypes.STRING(100),
+        allowNull: true // Structured state for India Place of Supply
+    },
     trn: {
         type: DataTypes.STRING(50),
         allowNull: true
@@ -41,6 +45,15 @@ const Shop = sequelize.define('Shop', {
         type: DataTypes.BOOLEAN,
         defaultValue: false,
         allowNull: false
+    },
+    default_tax_pricing_mode: {
+        type: DataTypes.STRING(20),
+        allowNull: true // Optional shop-level default ('inclusive' | 'exclusive')
+    },
+    round_off_mode: {
+        type: DataTypes.STRING(20),
+        allowNull: false,
+        defaultValue: 'none' // 'nearest' | 'none'
     },
     phone: {
         type: DataTypes.STRING(20),
@@ -95,6 +108,21 @@ const Shop = sequelize.define('Shop', {
     active: {
         type: DataTypes.BOOLEAN,
         defaultValue: true,
+        allowNull: false
+    },
+    is_demo: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: false,
+        allowNull: false
+    },
+    demo_invoices_used: {
+        type: DataTypes.INTEGER,
+        defaultValue: 0,
+        allowNull: false
+    },
+    demo_invoice_limit: {
+        type: DataTypes.INTEGER,
+        defaultValue: 10,
         allowNull: false
     }
 }, {

@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import api from '../api/axios';
+import { useAuth } from '../context/AuthContext';
 import { Wallet, Plus, Trash2, X, Save, Loader2, Filter, DollarSign, Tag } from 'lucide-react';
 
 const today = () => new Date().toISOString().split('T')[0];
@@ -18,6 +19,8 @@ const CATEGORY_COLORS = {
 const EMPTY = { description: '', amount: '', category: 'other', expense_date: today() };
 
 const Expenses = () => {
+    const { user } = useAuth();
+    const isAdmin = user?.role === 'admin';
     const [expenses, setExpenses] = useState([]);
     const [loading, setLoading] = useState(true);
     const [dateRange, setDateRange] = useState({ startDate: monthStart(), endDate: today() });
@@ -53,7 +56,7 @@ const Expenses = () => {
     const handleDelete = async (id) => {
         if (!window.confirm('Delete this expense?')) return;
         try { await api.delete(`/expenses/${id}`); fetch(); }
-        catch (err) { alert('Failed to delete'); }
+        catch { alert('Failed to delete'); }
     };
 
     const categories = ['utilities', 'rent', 'salaries', 'marketing', 'supplies', 'maintenance', 'other'];
@@ -114,16 +117,16 @@ const Expenses = () => {
                                 <th>Category</th>
                                 <th>Date</th>
                                 <th className="text-right">Amount</th>
-                                <th className="text-right">Actions</th>
+                                {isAdmin && <th className="text-right">Actions</th>}
                             </tr>
                         </thead>
                         <tbody>
                             {loading ? (
                                 Array(5).fill(0).map((_, i) => (
-                                    <tr key={i}><td colSpan={5}><div className="skeleton h-3 w-full rounded" /></td></tr>
+                                    <tr key={i}><td colSpan={isAdmin ? 5 : 4}><div className="skeleton h-3 w-full rounded" /></td></tr>
                                 ))
                             ) : expenses.length === 0 ? (
-                                <tr><td colSpan={5}>
+                                <tr><td colSpan={isAdmin ? 5 : 4}>
                                     <div className="empty-state">
                                         <div className="empty-icon"><Wallet className="w-5 h-5" /></div>
                                         <p className="empty-title">No expenses in this period</p>
@@ -146,11 +149,13 @@ const Expenses = () => {
                                         <td className="text-right font-black text-gray-900">
                                             {parseFloat(exp.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                                         </td>
-                                        <td className="text-right">
-                                            <button onClick={() => handleDelete(exp.id)} className="btn p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg">
-                                                <Trash2 className="w-3.5 h-3.5" />
-                                            </button>
-                                        </td>
+                                        {isAdmin && (
+                                            <td className="text-right">
+                                                <button onClick={() => handleDelete(exp.id)} className="btn p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg">
+                                                    <Trash2 className="w-3.5 h-3.5" />
+                                                </button>
+                                            </td>
+                                        )}
                                     </tr>
                                 ))
                             )}
@@ -162,7 +167,7 @@ const Expenses = () => {
                                     <td className="px-5 py-3 text-right text-sm font-black text-slate-900">
                                         {total.toLocaleString(undefined, { minimumFractionDigits: 2 })}
                                     </td>
-                                    <td />
+                                    {isAdmin && <td />}
                                 </tr>
                             </tfoot>
                         )}

@@ -5,7 +5,7 @@ const { listCustomers, createCustomer, updateCustomer, deleteCustomer } = requir
 
 router.use(authenticate);
 router.get('/', listCustomers);
-router.post('/', authorize(['admin']), createCustomer);
+router.post('/', authorize(['admin', 'staff']), createCustomer);
 router.put('/:id', authorize(['admin']), updateCustomer);
 router.delete('/:id', authorize(['admin']), deleteCustomer);
 

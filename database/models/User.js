@@ -27,6 +27,11 @@ const User = sequelize.define('User', {
     role: {
         type: DataTypes.ENUM('admin', 'staff'),
         allowNull: false
+    },
+    is_demo: {
+        type: DataTypes.BOOLEAN,
+        defaultValue: false,
+        allowNull: false
     }
 }, {
     tableName: 'users',

@@ -12,6 +12,11 @@ const DiscountCode = sequelize.define('DiscountCode', {
     used_count: { type: DataTypes.INTEGER, defaultValue: 0 },
     expires_at: { type: DataTypes.DATE, allowNull: true },
     active: { type: DataTypes.BOOLEAN, defaultValue: true },
+    tax_scope: {
+        type: DataTypes.STRING(20),
+        allowNull: false,
+        defaultValue: 'pre_tax' // 'pre_tax' (seller promo reducing taxable value) | 'post_tax' (settlement voucher)
+    },
 }, { tableName: 'discount_codes', timestamps: true, createdAt: 'created_at', updatedAt: false });
 
 // Static validation method

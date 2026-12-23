@@ -24,6 +24,7 @@ import {
     CreditCard
 } from 'lucide-react';
 import FeatureGuard from '../components/FeatureGuard';
+import { INDIAN_STATES } from '../config/countryConfig';
 
 const Profile = () => {
     const { user, setUser } = useAuth();
@@ -39,6 +40,11 @@ const Profile = () => {
         email: '',
         country: 'AE',
         currency: 'AED',
+        state: '',
+        vat_enabled: false,
+        gst_enabled: false,
+        default_tax_pricing_mode: '',
+        round_off_mode: 'none',
         trn: '',
         gstin: '',
         cr_number: '',
@@ -54,7 +60,19 @@ const Profile = () => {
     const [logoFile, setLogoFile] = useState(null);
     const [logoPreview, setLogoPreview] = useState(null);
 
-    const isPremium = user?.shop?.plan === 'premium';
+    const isPremium = !user?.shop?.is_demo && user?.shop?.plan === 'premium';
+    const isDemo = Boolean(user?.shop?.is_demo || user?.is_demo);
+
+    const DEMO_LOCKED_FIELDS = new Set([
+        'username',
+        'password',
+        'shop_name',
+        'phone',
+        'email',
+        'address',
+        'brand_color',
+        'brand_logo'
+    ]);
 
     const fetchProfile = async () => {
         try {
@@ -69,6 +87,11 @@ const Profile = () => {
                 email: shop.email || '',
                 country: shop.country || 'AE',
                 currency: shop.currency || (shop.country === 'IN' ? 'INR' : (shop.country === 'KW' ? 'KWD' : 'AED')),
+                state: shop.state || '',
+                vat_enabled: Boolean(shop.vat_enabled),
+                gst_enabled: Boolean(shop.gst_enabled),
+                default_tax_pricing_mode: shop.default_tax_pricing_mode || '',
+                round_off_mode: shop.round_off_mode || (shop.country === 'IN' ? 'nearest' : 'none'),
                 trn: shop.trn || '',
                 gstin: shop.gstin || '',
                 cr_number: shop.cr_number || '',
@@ -82,6 +105,14 @@ const Profile = () => {
                 brand_logo: shop.brand_logo || ''
             });
             if (shop.brand_logo) setLogoPreview(getImageUrl(shop.brand_logo));
+            if (setUser && user) {
+                setUser({
+                    ...user,
+                    username: userData.username || user.username,
+                    is_demo: Boolean(userData.is_demo || shop.is_demo),
+                    shop
+                });
+            }
         } catch (error) {
             console.error('Failed to fetch profile', error);
             setStatus({ type: 'error', message: 'Failed to load profile data' });
@@ -95,12 +126,23 @@ const Profile = () => {
     }, []);
 
     const handleChange = (e) => {
-        const { name, value } = e.target;
+        const { name, value, type, checked } = e.target;
         if (name === 'country') {
             const defaultCurrency = value === 'IN' ? 'INR' : (value === 'KW' ? 'KWD' : 'AED');
-            setProfileData(prev => ({ ...prev, country: value, currency: defaultCurrency }));
+            const defaultRoundOff = value === 'IN' ? 'nearest' : 'none';
+            setProfileData(prev => ({
+                ...prev,
+                country: value,
+                currency: defaultCurrency,
+                round_off_mode: defaultRoundOff,
+                vat_enabled: value === 'AE' ? true : false,
+                gst_enabled: value === 'IN' ? true : false
+            }));
         } else {
-            setProfileData(prev => ({ ...prev, [name]: value }));
+            setProfileData(prev => ({
+                ...prev,
+                [name]: type === 'checkbox' ? checked : value
+            }));
         }
     };
 
@@ -118,21 +160,49 @@ const Profile = () => {
         setStatus({ type: null, message: '' });
 
         try {
-            const formData = new FormData();
-            Object.keys(profileData).forEach(key => {
-                if (profileData[key] !== undefined && key !== 'brand_logo') {
-                    formData.append(key, profileData[key]);
-                }
-            });
-            if (logoFile) formData.append('brand_logo', logoFile);
+            let response;
+            if (isDemo) {
+                const demoPayload = {
+                    country: profileData.country,
+                    state: profileData.state,
+                    gstin: profileData.gstin,
+                    trn: profileData.trn,
+                    cr_number: profileData.cr_number,
+                    vat_enabled: profileData.vat_enabled,
+                    gst_enabled: profileData.gst_enabled,
+                    default_tax_pricing_mode: profileData.default_tax_pricing_mode,
+                    round_off_mode: profileData.round_off_mode,
+                    bank_name: profileData.bank_name,
+                    bank_account_number: profileData.bank_account_number,
+                    bank_iban_ifsc: profileData.bank_iban_ifsc,
+                    upi_id: profileData.upi_id,
+                    invoice_declaration: profileData.invoice_declaration,
+                    invoice_notes: profileData.invoice_notes
+                };
+                response = await api.put('/auth/profile', demoPayload);
+            } else {
+                const formData = new FormData();
+                Object.keys(profileData).forEach(key => {
+                    if (profileData[key] !== undefined && key !== 'brand_logo') {
+                        formData.append(key, profileData[key]);
+                    }
+                });
+                if (logoFile) formData.append('brand_logo', logoFile);
+                response = await api.put('/auth/profile', formData);
+            }
 
-            const response = await api.put('/auth/profile', formData);
-            setStatus({ type: 'success', message: 'Profile & Invoice settings updated successfully!' });
+            setStatus({
+                type: 'success',
+                message: isDemo
+                    ? 'Region & invoice compliance settings updated successfully!'
+                    : 'Profile & Invoice settings updated successfully!'
+            });
 
             if (setUser) {
                 setUser({
                     ...user,
                     username: response.data.user.username,
+                    is_demo: Boolean(response.data.user.is_demo || response.data.shop?.is_demo),
                     shop: response.data.shop
                 });
             }
@@ -183,11 +253,18 @@ const Profile = () => {
                     <div className="absolute top-0 right-0 p-8 opacity-[0.03] group-hover:scale-110 transition-transform duration-700">
                         <Lock className="w-32 h-32" />
                     </div>
-                    <div className="flex items-center gap-3 mb-8">
-                        <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl">
-                            <Lock className="w-5 h-5" />
+                    <div className="flex items-center justify-between gap-3 mb-8 flex-wrap">
+                        <div className="flex items-center gap-3">
+                            <div className="p-2.5 bg-blue-50 text-blue-600 rounded-xl">
+                                <Lock className="w-5 h-5" />
+                            </div>
+                            <h2 className="text-xl font-black text-slate-900 tracking-tight">Login Credentials</h2>
                         </div>
-                        <h2 className="text-xl font-black text-slate-900 tracking-tight">Login Credentials</h2>
+                        {isDemo && (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-black text-amber-800 uppercase tracking-wide">
+                                <Lock className="w-3 h-3" /> Protected Demo Identity
+                            </span>
+                        )}
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6 relative z-10">
                         <div className="space-y-2">
@@ -199,7 +276,9 @@ const Profile = () => {
                                     name="username"
                                     value={profileData.username}
                                     onChange={handleChange}
-                                    className="w-full pl-11 pr-4 py-3.5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-blue-500/20 focus:bg-white outline-none font-bold text-slate-900 transition-all"
+                                    disabled={isDemo && DEMO_LOCKED_FIELDS.has('username')}
+                                    readOnly={isDemo && DEMO_LOCKED_FIELDS.has('username')}
+                                    className={`w-full pl-11 pr-4 py-3.5 rounded-2xl border-2 border-transparent outline-none font-bold transition-all ${isDemo ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 text-slate-900 focus:border-blue-500/20 focus:bg-white'}`}
                                 />
                             </div>
                         </div>
@@ -212,8 +291,10 @@ const Profile = () => {
                                     name="password"
                                     value={profileData.password}
                                     onChange={handleChange}
-                                    className="w-full pl-11 pr-4 py-3.5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-blue-500/20 focus:bg-white outline-none font-bold text-slate-900 transition-all placeholder:text-slate-300"
-                                    placeholder="••••••••"
+                                    disabled={isDemo && DEMO_LOCKED_FIELDS.has('password')}
+                                    readOnly={isDemo && DEMO_LOCKED_FIELDS.has('password')}
+                                    className={`w-full pl-11 pr-4 py-3.5 rounded-2xl border-2 border-transparent outline-none font-bold transition-all placeholder:text-slate-300 ${isDemo ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 text-slate-900 focus:border-blue-500/20 focus:bg-white'}`}
+                                    placeholder={isDemo ? 'Locked in Demo Mode' : '••••••••'}
                                 />
                             </div>
                         </div>
@@ -285,32 +366,123 @@ const Profile = () => {
                             />
                         </div>
 
-                        {profileData.country === 'IN' && (
-                            <div className="space-y-2 animate-in fade-in">
-                                <label className="text-sm font-black text-slate-700 ml-1">GSTIN Number</label>
-                                <input
-                                    type="text"
-                                    name="gstin"
-                                    placeholder="e.g. 08AAAAA0000A1Z5"
-                                    value={profileData.gstin}
-                                    onChange={handleChange}
-                                    className="w-full px-4 py-3.5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-blue-500/20 focus:bg-white outline-none font-bold text-slate-900 uppercase"
-                                />
+                        {profileData.country === 'IN' && !profileData.state && !profileData.gstin && (
+                            <div className="md:col-span-2 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800 flex items-start gap-2">
+                                <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                                <span>Select your registered Shop State or enter your GSTIN below so GST invoices can accurately determine CGST+SGST vs IGST.</span>
                             </div>
                         )}
 
+                        {profileData.country === 'IN' && (
+                            <>
+                                <div className="space-y-2 animate-in fade-in">
+                                    <label className="text-sm font-black text-slate-700 ml-1">GSTIN Number</label>
+                                    <input
+                                        type="text"
+                                        name="gstin"
+                                        placeholder="e.g. 08AAAAA0000A1Z5"
+                                        value={profileData.gstin}
+                                        onChange={handleChange}
+                                        className="w-full px-4 py-3.5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-blue-500/20 focus:bg-white outline-none font-bold text-slate-900 uppercase"
+                                    />
+                                </div>
+                                <div className="space-y-2 animate-in fade-in">
+                                    <label className="text-sm font-black text-slate-700 ml-1">Shop State / UT (Seller State for GST)</label>
+                                    <select
+                                        name="state"
+                                        value={profileData.state}
+                                        onChange={handleChange}
+                                        className="w-full px-4 py-3.5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-blue-500/20 focus:bg-white outline-none font-bold text-slate-900"
+                                    >
+                                        <option value="">-- Select Registered State --</option>
+                                        {INDIAN_STATES.map((st) => (
+                                            <option key={st.code} value={st.name}>
+                                                {st.code} - {st.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                                <div className="space-y-2 animate-in fade-in">
+                                    <label className="text-sm font-black text-slate-700 ml-1">Default Product Tax Pricing Mode</label>
+                                    <select
+                                        name="default_tax_pricing_mode"
+                                        value={profileData.default_tax_pricing_mode}
+                                        onChange={handleChange}
+                                        className="w-full px-4 py-3.5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-blue-500/20 focus:bg-white outline-none font-bold text-slate-900"
+                                    >
+                                        <option value="">Require per-product setting</option>
+                                        <option value="exclusive">Exclusive (GST added on top)</option>
+                                        <option value="inclusive">Inclusive (GST included in rate)</option>
+                                    </select>
+                                </div>
+                                <div className="space-y-2 animate-in fade-in">
+                                    <label className="text-sm font-black text-slate-700 ml-1">Invoice Round-Off Rule</label>
+                                    <select
+                                        name="round_off_mode"
+                                        value={profileData.round_off_mode || 'nearest'}
+                                        onChange={handleChange}
+                                        className="w-full px-4 py-3.5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-blue-500/20 focus:bg-white outline-none font-bold text-slate-900"
+                                    >
+                                        <option value="nearest">Nearest ₹1 (Half-Up Round-Off)</option>
+                                        <option value="none">Exact Paise (No Round-Off)</option>
+                                    </select>
+                                </div>
+                                <div className="md:col-span-2 flex items-center gap-3 p-4 bg-blue-50/60 border border-blue-100 rounded-2xl">
+                                    <input
+                                        type="checkbox"
+                                        id="gst_enabled"
+                                        name="gst_enabled"
+                                        checked={Boolean(profileData.gst_enabled)}
+                                        onChange={handleChange}
+                                        className="w-5 h-5 rounded text-[#024282] focus:ring-blue-500 border-slate-300"
+                                    />
+                                    <label htmlFor="gst_enabled" className="text-sm font-black text-slate-800 cursor-pointer">
+                                        Enable GST Billing (CGST / SGST / IGST calculations active)
+                                    </label>
+                                </div>
+                            </>
+                        )}
+
                         {profileData.country === 'AE' && (
-                            <div className="space-y-2 animate-in fade-in">
-                                <label className="text-sm font-black text-slate-700 ml-1">TRN (Tax Registration Number)</label>
-                                <input
-                                    type="text"
-                                    name="trn"
-                                    placeholder="e.g. 100000000000003"
-                                    value={profileData.trn}
-                                    onChange={handleChange}
-                                    className="w-full px-4 py-3.5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-blue-500/20 focus:bg-white outline-none font-bold text-slate-900"
-                                />
-                            </div>
+                            <>
+                                <div className="space-y-2 animate-in fade-in">
+                                    <label className="text-sm font-black text-slate-700 ml-1">TRN (Tax Registration Number)</label>
+                                    <input
+                                        type="text"
+                                        name="trn"
+                                        placeholder="e.g. 100000000000003"
+                                        value={profileData.trn}
+                                        onChange={handleChange}
+                                        className="w-full px-4 py-3.5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-blue-500/20 focus:bg-white outline-none font-bold text-slate-900"
+                                    />
+                                </div>
+                                <div className="space-y-2 animate-in fade-in">
+                                    <label className="text-sm font-black text-slate-700 ml-1">Default VAT Pricing Mode</label>
+                                    <select
+                                        name="default_tax_pricing_mode"
+                                        value={profileData.default_tax_pricing_mode}
+                                        onChange={handleChange}
+                                        className="w-full px-4 py-3.5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-blue-500/20 focus:bg-white outline-none font-bold text-slate-900"
+                                    >
+                                        <option value="">Require per-product setting</option>
+                                        <option value="exclusive">Exclusive (VAT added)</option>
+                                        <option value="inclusive">Inclusive (VAT included)</option>
+                                    </select>
+                                </div>
+                                <div className="md:col-span-2 flex items-center gap-3 p-4 bg-blue-50/60 border border-blue-100 rounded-2xl">
+                                    <input
+                                        type="checkbox"
+                                        id="vat_enabled"
+                                        name="vat_enabled"
+                                        checked={Boolean(profileData.vat_enabled)}
+                                        onChange={handleChange}
+                                        className="w-5 h-5 rounded text-[#024282] focus:ring-blue-500 border-slate-300"
+                                    />
+                                    <label htmlFor="vat_enabled" className="text-sm font-black text-slate-800 cursor-pointer">
+                                        Enable UAE VAT (5% Tax & ZATCA QR active)
+                                    </label>
+                                </div>
+                            </>
                         )}
 
                         {profileData.country === 'KW' && (
@@ -331,11 +503,18 @@ const Profile = () => {
 
                 {/* 3. Shop Contact Details */}
                 <div className="bg-white rounded-[2rem] p-8 shadow-sm border border-slate-100 relative overflow-hidden group">
-                    <div className="flex items-center gap-3 mb-8">
-                        <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl">
-                            <Building2 className="w-5 h-5" />
+                    <div className="flex items-center justify-between gap-3 mb-8 flex-wrap">
+                        <div className="flex items-center gap-3">
+                            <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl">
+                                <Building2 className="w-5 h-5" />
+                            </div>
+                            <h2 className="text-xl font-black text-slate-900 tracking-tight">Shop & Seller Details</h2>
                         </div>
-                        <h2 className="text-xl font-black text-slate-900 tracking-tight">Shop & Seller Details</h2>
+                        {isDemo && (
+                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-black text-amber-800 uppercase tracking-wide">
+                                <Lock className="w-3 h-3" /> Protected Shop Identity &amp; Contact
+                            </span>
+                        )}
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6 relative z-10">
                         <div className="space-y-2 md:col-span-2">
@@ -347,7 +526,9 @@ const Profile = () => {
                                     name="shop_name"
                                     value={profileData.shop_name}
                                     onChange={handleChange}
-                                    className="w-full pl-11 pr-4 py-3.5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-blue-500/20 focus:bg-white outline-none font-bold text-slate-900 transition-all"
+                                    disabled={isDemo && DEMO_LOCKED_FIELDS.has('shop_name')}
+                                    readOnly={isDemo && DEMO_LOCKED_FIELDS.has('shop_name')}
+                                    className={`w-full pl-11 pr-4 py-3.5 rounded-2xl border-2 border-transparent outline-none font-bold transition-all ${isDemo ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 text-slate-900 focus:border-blue-500/20 focus:bg-white'}`}
                                 />
                             </div>
                         </div>
@@ -360,7 +541,9 @@ const Profile = () => {
                                     name="phone"
                                     value={profileData.phone}
                                     onChange={handleChange}
-                                    className="w-full pl-11 pr-4 py-3.5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-blue-500/20 focus:bg-white outline-none font-bold text-slate-900 transition-all"
+                                    disabled={isDemo && DEMO_LOCKED_FIELDS.has('phone')}
+                                    readOnly={isDemo && DEMO_LOCKED_FIELDS.has('phone')}
+                                    className={`w-full pl-11 pr-4 py-3.5 rounded-2xl border-2 border-transparent outline-none font-bold transition-all ${isDemo ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 text-slate-900 focus:border-blue-500/20 focus:bg-white'}`}
                                 />
                             </div>
                         </div>
@@ -373,7 +556,9 @@ const Profile = () => {
                                     name="email"
                                     value={profileData.email}
                                     onChange={handleChange}
-                                    className="w-full pl-11 pr-4 py-3.5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-blue-500/20 focus:bg-white outline-none font-bold text-slate-900 transition-all"
+                                    disabled={isDemo && DEMO_LOCKED_FIELDS.has('email')}
+                                    readOnly={isDemo && DEMO_LOCKED_FIELDS.has('email')}
+                                    className={`w-full pl-11 pr-4 py-3.5 rounded-2xl border-2 border-transparent outline-none font-bold transition-all ${isDemo ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 text-slate-900 focus:border-blue-500/20 focus:bg-white'}`}
                                 />
                             </div>
                         </div>
@@ -386,7 +571,9 @@ const Profile = () => {
                                     name="address"
                                     value={profileData.address}
                                     onChange={handleChange}
-                                    className="w-full pl-11 pr-4 py-3.5 bg-slate-50 rounded-2xl border-2 border-transparent focus:border-blue-500/20 focus:bg-white outline-none font-bold text-slate-900 transition-all"
+                                    disabled={isDemo && DEMO_LOCKED_FIELDS.has('address')}
+                                    readOnly={isDemo && DEMO_LOCKED_FIELDS.has('address')}
+                                    className={`w-full pl-11 pr-4 py-3.5 rounded-2xl border-2 border-transparent outline-none font-bold transition-all ${isDemo ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 text-slate-900 focus:border-blue-500/20 focus:bg-white'}`}
                                 />
                             </div>
                         </div>

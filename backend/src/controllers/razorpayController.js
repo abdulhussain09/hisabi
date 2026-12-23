@@ -22,16 +22,25 @@ const PLATFORM_FEE_RATE = 0.02; // 2% platform fee
  * Step 1: Create a Razorpay order before showing checkout UI
  */
 const createOrder = async (req, res) => {
-    if (!razorpay) {
-        return res.status(503).json({ error: 'Payment gateway not configured' });
-    }
     try {
         const { plan, discount_code } = req.body;
-        const config = PLAN_PRICES_INR[plan];
-        if (!config) return res.status(400).json({ error: 'Invalid plan' });
-
         const shop = await Shop.findByPk(req.user.shop_id);
         if (!shop) return res.status(404).json({ error: 'Shop not found' });
+
+        if (shop.is_demo) {
+            return res.status(403).json({
+                error: 'Demo accounts cannot purchase paid subscriptions. Please create a real store account to upgrade.',
+                code: 'DEMO_PAYMENT_FORBIDDEN',
+                is_demo: true
+            });
+        }
+
+        if (!razorpay) {
+            return res.status(503).json({ error: 'Payment gateway not configured' });
+        }
+
+        const config = PLAN_PRICES_INR[plan];
+        if (!config) return res.status(400).json({ error: 'Invalid plan' });
 
         if (shop.country !== 'IN') {
             return res.status(400).json({ error: 'Razorpay is available for Indian users only' });
@@ -88,8 +97,22 @@ const verifyPayment = async (req, res) => {
     try {
         const { razorpay_order_id, razorpay_payment_id, razorpay_signature, plan } = req.body;
 
+        const shop = await Shop.findByPk(req.user.shop_id);
+        if (!shop) return res.status(404).json({ error: 'Shop not found' });
+        if (shop.is_demo) {
+            return res.status(403).json({
+                error: 'Demo accounts cannot purchase paid subscriptions.',
+                code: 'DEMO_PAYMENT_FORBIDDEN',
+                is_demo: true
+            });
+        }
+
         if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !plan) {
             return res.status(400).json({ error: 'Missing payment verification data' });
+        }
+
+        if (!process.env.RAZORPAY_KEY_SECRET) {
+            return res.status(503).json({ error: 'Payment gateway not configured' });
         }
 
         const expected = crypto
@@ -101,7 +124,6 @@ const verifyPayment = async (req, res) => {
             return res.status(400).json({ error: 'Payment verification failed — signature mismatch' });
         }
 
-        const shop = await Shop.findByPk(req.user.shop_id);
         await shop.update({ plan });
 
         return res.json({ success: true, plan });

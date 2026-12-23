@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import api from '../api/axios';
+import { useAuth } from '../context/AuthContext';
 import { Truck, Plus, Search, Edit2, Trash2, Phone, Mail, X, Save, Loader2, Link2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -24,6 +25,8 @@ const Suppliers = () => {
     const [editing, setEditing] = useState(null);
     const [form, setForm] = useState(EMPTY);
     const [saving, setSaving] = useState(false);
+    const { user } = useAuth();
+    const isAdmin = user?.role === 'admin';
     const { t } = useTranslation();
 
     const fetch = async () => {
@@ -96,18 +99,18 @@ const Suppliers = () => {
                                 <th>{t('common.contact_person')}</th>
                                 <th>{t('common.phone')}</th>
                                 <th>{t('common.email')}</th>
-                                <th className="text-right">{t('common.actions')}</th>
+                                {isAdmin && <th className="text-right">{t('common.actions')}</th>}
                             </tr>
                         </thead>
                         <tbody>
                             {loading ? (
                                 Array(5).fill(0).map((_, i) => (
-                                    <tr key={i}><td colSpan={5}>
+                                    <tr key={i}><td colSpan={isAdmin ? 5 : 4}>
                                         <div className="flex items-center gap-3"><div className="skeleton w-9 h-9 rounded-xl" /><div className="skeleton h-3 w-40 rounded flex-1" /></div>
                                     </td></tr>
                                 ))
                             ) : suppliers.length === 0 ? (
-                                <tr><td colSpan={5}>
+                                <tr><td colSpan={isAdmin ? 5 : 4}>
                                     <div className="empty-state">
                                         <div className="empty-icon"><Truck className="w-5 h-5" /></div>
                                         <p className="empty-title">{search ? t('suppliers.no_results') : t('suppliers.no_data')}</p>
@@ -147,14 +150,16 @@ const Suppliers = () => {
                                                 </div>
                                             ) : <span className="text-gray-300">—</span>}
                                         </td>
-                                        <td>
-                                            <div className="flex items-center justify-end gap-1">
-                                                <button onClick={() => openEdit(s)} className="btn-icon"><Edit2 className="w-3.5 h-3.5" /></button>
-                                                <button onClick={() => handleDelete(s.id)} className="btn p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg">
-                                                    <Trash2 className="w-3.5 h-3.5" />
-                                                </button>
-                                            </div>
-                                        </td>
+                                        {isAdmin && (
+                                            <td>
+                                                <div className="flex items-center justify-end gap-1">
+                                                    <button onClick={() => openEdit(s)} className="btn-icon"><Edit2 className="w-3.5 h-3.5" /></button>
+                                                    <button onClick={() => handleDelete(s.id)} className="btn p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-lg">
+                                                        <Trash2 className="w-3.5 h-3.5" />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        )}
                                     </tr>
                                 ))
                             )}

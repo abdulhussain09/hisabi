@@ -1,11 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Users, UserPlus, Trash2, Shield, Search, X, Lock, Loader2 } from 'lucide-react';
 import api from '../api/axios';
+import { useAuth } from '../context/AuthContext';
 import { usePlan } from '../hooks/usePlan';
 
 const Staff = () => {
     const { t } = useTranslation();
+    const { user } = useAuth();
+    const isAdmin = user?.role === 'admin';
     const { limits } = usePlan();
     const [staff, setStaff] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -137,7 +140,7 @@ const Staff = () => {
                                 <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">{t('staff.table.username')}</th>
                                 <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">{t('staff.table.role')}</th>
                                 <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">{t('staff.table.date_added')}</th>
-                                <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">{t('staff.table.actions')}</th>
+                                {isAdmin && <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">{t('staff.table.actions')}</th>}
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-50">
@@ -147,12 +150,12 @@ const Staff = () => {
                                         <td className="px-6 py-4"><div className="h-4 w-32 bg-slate-100 rounded" /></td>
                                         <td className="px-6 py-4"><div className="h-4 w-20 bg-slate-100 rounded" /></td>
                                         <td className="px-6 py-4"><div className="h-4 w-24 bg-slate-100 rounded" /></td>
-                                        <td className="px-6 py-4 text-right"><div className="h-8 w-8 bg-slate-100 rounded-lg ml-auto" /></td>
+                                        {isAdmin && <td className="px-6 py-4 text-right"><div className="h-8 w-8 bg-slate-100 rounded-lg ml-auto" /></td>}
                                     </tr>
                                 ))
                             ) : filteredStaff.length === 0 ? (
                                 <tr>
-                                    <td colSpan="4" className="px-6 py-12 text-center text-slate-400 font-medium">
+                                    <td colSpan={isAdmin ? 4 : 3} className="px-6 py-12 text-center text-slate-400 font-medium">
                                         {t('staff.no_results')}
                                     </td>
                                 </tr>
@@ -174,14 +177,16 @@ const Staff = () => {
                                     <td className="px-6 py-4 text-left text-sm text-slate-500 font-medium">
                                         {new Date(s.created_at).toLocaleDateString()}
                                     </td>
-                                    <td className="px-6 py-4 text-right">
-                                        <button
-                                            onClick={() => handleDelete(s.id)}
-                                            className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
-                                        >
-                                            <Trash2 className="w-4 h-4" />
-                                        </button>
-                                    </td>
+                                    {isAdmin && (
+                                        <td className="px-6 py-4 text-right">
+                                            <button
+                                                onClick={() => handleDelete(s.id)}
+                                                className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
+                                            >
+                                                <Trash2 className="w-4 h-4" />
+                                            </button>
+                                        </td>
+                                    )}
                                 </tr>
                             ))}
                         </tbody>

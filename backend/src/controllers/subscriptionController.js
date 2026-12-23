@@ -1,5 +1,6 @@
 const { Shop } = require('../../../database/models');
 const { getPlanLimits, PLAN_LIMITS } = require('../middleware/planMiddleware');
+const { getDemoUsageSummary } = require('../services/demoService');
 
 const getSubscription = async (req, res) => {
     try {
@@ -10,6 +11,8 @@ const getSubscription = async (req, res) => {
 
         res.json({
             plan: shop.plan,
+            is_demo: Boolean(shop.is_demo),
+            demo_usage: getDemoUsageSummary(shop),
             limits: getPlanLimits(shop.plan),
             allPlans: {
                 free: { price: 0, limits: PLAN_LIMITS.free },
@@ -34,6 +37,14 @@ const upgradePlan = async (req, res) => {
         const shop = await Shop.findByPk(req.user.shop_id);
         if (!shop) {
             return res.status(404).json({ error: 'Shop not found' });
+        }
+
+        if (shop.is_demo) {
+            return res.status(403).json({
+                error: 'Demo accounts cannot be upgraded. Please register your own store account to subscribe to Gold or Premium.',
+                code: 'DEMO_UPGRADE_FORBIDDEN',
+                is_demo: true
+            });
         }
 
         // Restrict direct upgrades for Indian shops to prevent payment bypass

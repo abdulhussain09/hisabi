@@ -38,7 +38,22 @@ function setStroke(doc, hex) {
 
 // ─── Chrome Headless PDF Generator (Exact Visual Parity) ───────────────────
 
-const puppeteer = require('puppeteer-core');
+let _puppeteer = null;
+async function getPuppeteer() {
+    if (_puppeteer) return _puppeteer;
+    try {
+        _puppeteer = require('puppeteer-core');
+    } catch (err) {
+        if (err.code === 'ERR_REQUIRE_ESM') {
+            const mod = await import('puppeteer-core');
+            _puppeteer = mod.default || mod;
+        } else {
+            throw err;
+        }
+    }
+    return _puppeteer;
+}
+
 let chromiumModule = null;
 try {
     const rawChromium = require('@sparticuz/chromium');
@@ -123,6 +138,7 @@ async function generateInvoicePDFWithChrome(invoice, shop) {
     // is pixel-perfect identical to the browser preview.
     const html = await renderInvoiceToHTML(plainInvoice, plainShop);
 
+    const puppeteer = await getPuppeteer();
     const browser = await puppeteer.launch({
         args: config.args,
         defaultViewport: { width: 794, height: 1123, deviceScaleFactor: 1 },

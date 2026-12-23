@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
     Store, User, Lock, MapPin, Hash,
@@ -10,7 +10,14 @@ import {
 import DemoLoginButton from '../components/DemoLoginButton';
 
 const Login = () => {
-    const [isLogin, setIsLogin] = useState(true);
+    const location = useLocation();
+    const [isLogin, setIsLogin] = useState(() => new URLSearchParams(location.search).get('mode') !== 'register');
+
+    useEffect(() => {
+        if (new URLSearchParams(location.search).get('mode') === 'register') {
+            setIsLogin(false);
+        }
+    }, [location.search]);
     const [isLoading, setIsLoading] = useState(false);
     const [formData, setFormData] = useState({
         shop_name: '',

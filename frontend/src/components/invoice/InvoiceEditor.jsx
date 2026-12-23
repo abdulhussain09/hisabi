@@ -21,11 +21,8 @@ const InvoiceEditor = ({ initialInvoice = {}, shop = {}, onSave, onCancel }) => 
         reverse_charge: Boolean(initialInvoice.reverse_charge),
         customer_name: initialInvoice.customer_name || 'Walk-in Customer',
         customer_phone: initialInvoice.customer_phone || '',
-        customer_email: initialInvoice.customer_email || '',
         customer_address: initialInvoice.customer_address || '',
         buyer_tax_id: initialInvoice.buyer_tax_id || '',
-        place_of_supply_state: initialInvoice.place_of_supply_state || '',
-        place_of_supply_code: initialInvoice.place_of_supply_code || '',
         discount: initialInvoice.discount || 0,
         paid_amount: initialInvoice.paid_amount || 0,
         notes: initialInvoice.notes || '',
@@ -34,17 +31,20 @@ const InvoiceEditor = ({ initialInvoice = {}, shop = {}, onSave, onCancel }) => 
             product_id: item.product_id || null,
             item_name: item.item_name || item.Product?.name || 'Item',
             item_description: item.item_description || item.Product?.description || '',
-            sku: item.sku || item.Product?.barcode || '',
-            hsn_sac: item.hsn_sac || '',
-            unit: item.unit || 'PCS',
-            unit_price: parseFloat(item.unit_price || 0),
+            sku: item.sku || item.Product?.sku || item.Product?.barcode || '',
+            hsn_sac: item.hsn_sac || item.Product?.hsn_sac || '',
+            unit: item.unit || item.Product?.unit || 'PCS',
+            unit_price: parseFloat(item.entered_unit_price ?? item.unit_price ?? 0),
+            entered_unit_price: parseFloat(item.entered_unit_price ?? item.unit_price ?? 0),
             inventory_price: parseFloat(item.Product?.selling_price || item.unit_price || 0),
             cost_price: parseFloat(item.cost_price || 0),
             mrp: item.mrp ? parseFloat(item.mrp) : (item.Product?.mrp ? parseFloat(item.Product.mrp) : null),
             quantity: item.quantity || 1,
             discount: parseFloat(item.discount || 0),
-            tax_rate: parseFloat(item.tax_rate || 0),
+            tax_rate: item.tax_rate !== undefined && item.tax_rate !== null ? parseFloat(item.tax_rate) : (item.Product?.tax_rate !== undefined && item.Product?.tax_rate !== null ? parseFloat(item.Product.tax_rate) : null),
             tax_category: item.tax_category || item.Product?.tax_category || 'standard',
+            tax_pricing_mode: item.tax_pricing_mode || item.Product?.tax_pricing_mode || 'exclusive',
+            is_rate_overridden: Boolean(item.is_rate_overridden),
             is_custom_item: Boolean(item.is_custom_item || !item.product_id)
         }))
     });
@@ -57,15 +57,30 @@ const InvoiceEditor = ({ initialInvoice = {}, shop = {}, onSave, onCancel }) => 
         shop: { ...shop, country },
         globalDiscount: invoiceData.discount,
         paidAmount: invoiceData.paid_amount,
-        sellerState: shop.address || '',
-        buyerState: invoiceData.place_of_supply_state || invoiceData.customer_address || '',
-        reverseCharge: invoiceData.reverse_charge
+        sellerState: shop.state || shop.address || '',
+        buyerTaxId: invoiceData.buyer_tax_id || '',
+        buyerAddress: invoiceData.customer_address || '',
+        isCounterSale: !invoiceData.buyer_tax_id && !(invoiceData.customer_address && invoiceData.customer_address.trim()),
+        reverseCharge: invoiceData.reverse_charge,
+        strict: false
     });
 
     const handleItemChange = (index, field, value) => {
         setInvoiceData(prev => {
             const newItems = [...prev.items];
-            newItems[index] = { ...newItems[index], [field]: value };
+            const updated = { ...newItems[index], [field]: value };
+            if (field === 'unit_price') {
+                const numericVal = parseFloat(value) || 0;
+                updated.entered_unit_price = numericVal;
+                const invPrice = parseFloat(updated.inventory_price || 0);
+                if (!updated.is_custom_item && Math.abs(numericVal - invPrice) > 0.0001) {
+                    updated.is_rate_overridden = true;
+                    updated.tax_pricing_mode = 'inclusive';
+                } else if (!updated.is_custom_item) {
+                    updated.is_rate_overridden = false;
+                }
+            }
+            newItems[index] = updated;
             return { ...prev, items: newItems };
         });
     };
@@ -83,13 +98,16 @@ const InvoiceEditor = ({ initialInvoice = {}, shop = {}, onSave, onCancel }) => 
                     hsn_sac: '',
                     unit: 'PCS',
                     unit_price: 0,
+                    entered_unit_price: 0,
                     inventory_price: 0,
                     cost_price: 0,
                     mrp: null,
                     quantity: 1,
                     discount: 0,
-                    tax_rate: countryConfig.supportsTax ? 0.05 : 0,
+                    tax_rate: country === 'IN' ? 0.18 : (countryConfig.supportsTax ? 0.05 : 0),
                     tax_category: 'standard',
+                    tax_pricing_mode: 'exclusive',
+                    is_rate_overridden: false,
                     is_custom_item: true
                 }
             ]
@@ -117,6 +135,7 @@ const InvoiceEditor = ({ initialInvoice = {}, shop = {}, onSave, onCancel }) => 
         e.preventDefault();
         onSave({
             ...invoiceData,
+            is_counter_sale: !invoiceData.buyer_tax_id && !(invoiceData.customer_address && invoiceData.customer_address.trim()),
             totals: calculation.totals,
             saveToCustomerMaster
         });
@@ -199,15 +218,6 @@ const InvoiceEditor = ({ initialInvoice = {}, shop = {}, onSave, onCancel }) => 
                                     type="text"
                                     value={invoiceData.customer_phone}
                                     onChange={e => setInvoiceData(prev => ({ ...prev, customer_phone: e.target.value }))}
-                                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 outline-none focus:border-blue-500"
-                                />
-                            </div>
-                            <div>
-                                <label className="font-bold text-slate-700 block mb-1">Email Address</label>
-                                <input
-                                    type="email"
-                                    value={invoiceData.customer_email}
-                                    onChange={e => setInvoiceData(prev => ({ ...prev, customer_email: e.target.value }))}
                                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-900 outline-none focus:border-blue-500"
                                 />
                             </div>
@@ -344,6 +354,43 @@ const InvoiceEditor = ({ initialInvoice = {}, shop = {}, onSave, onCancel }) => 
                                                 />
                                             </div>
                                         </div>
+                                        {countryConfig.supportsTax && (
+                                            <div className="grid grid-cols-3 gap-2 pt-1">
+                                                <div>
+                                                    <label className="text-[10px] font-bold text-slate-500 block mb-0.5">HSN / SAC</label>
+                                                    <input
+                                                        type="text"
+                                                        value={item.hsn_sac || ''}
+                                                        onChange={e => handleItemChange(idx, 'hsn_sac', e.target.value)}
+                                                        className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-medium text-slate-900 outline-none focus:border-blue-500"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Tax %</label>
+                                                    <input
+                                                        type="number"
+                                                        step="0.01"
+                                                        min="0"
+                                                        max="100"
+                                                        value={item.tax_rate !== null && item.tax_rate !== undefined ? Math.round(item.tax_rate * 10000) / 100 : ''}
+                                                        onChange={e => handleItemChange(idx, 'tax_rate', e.target.value === '' ? null : (parseFloat(e.target.value) || 0) / 100)}
+                                                        className="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-900 outline-none focus:border-blue-500 text-right"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className="text-[10px] font-bold text-slate-500 block mb-0.5">Pricing Mode</label>
+                                                    <select
+                                                        value={item.is_rate_overridden ? 'inclusive' : (item.tax_pricing_mode || 'exclusive')}
+                                                        disabled={item.is_rate_overridden}
+                                                        onChange={e => handleItemChange(idx, 'tax_pricing_mode', e.target.value)}
+                                                        className="w-full px-2 py-1.5 bg-white border border-slate-200 rounded-lg font-bold text-slate-900 outline-none focus:border-blue-500 disabled:bg-slate-100"
+                                                    >
+                                                        <option value="exclusive">Exclusive</option>
+                                                        <option value="inclusive">Inclusive</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
                                 );
                             })}

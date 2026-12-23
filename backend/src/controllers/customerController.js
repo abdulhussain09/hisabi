@@ -27,8 +27,14 @@ const createCustomer = async (req, res) => {
     try {
         const shop_id = req.user.shop_id;
         const { name, phone, email, address } = req.body;
-        if (!name) return res.status(400).json({ error: 'Name is required' });
-        const customer = await Customer.create({ shop_id, name, phone, email, address });
+        if (!name || !String(name).trim()) return res.status(400).json({ error: 'Name is required' });
+        const customer = await Customer.create({
+            shop_id,
+            name: String(name).trim(),
+            phone: phone && String(phone).trim() ? String(phone).trim() : null,
+            email: email && String(email).trim() ? String(email).trim() : null,
+            address: address && String(address).trim() ? String(address).trim() : null
+        });
         res.status(201).json(customer);
     } catch (err) {
         res.status(500).json({ error: 'Failed to create customer' });
@@ -42,7 +48,15 @@ const updateCustomer = async (req, res) => {
         const { name, phone, email, address } = req.body;
         const customer = await Customer.findOne({ where: { id, shop_id } });
         if (!customer) return res.status(404).json({ error: 'Customer not found' });
-        await customer.update({ name, phone, email, address });
+        if (name !== undefined && !String(name).trim()) {
+            return res.status(400).json({ error: 'Name is required' });
+        }
+        await customer.update({
+            ...(name !== undefined && { name: String(name).trim() }),
+            ...(phone !== undefined && { phone: phone && String(phone).trim() ? String(phone).trim() : null }),
+            ...(email !== undefined && { email: email && String(email).trim() ? String(email).trim() : null }),
+            ...(address !== undefined && { address: address && String(address).trim() ? String(address).trim() : null })
+        });
         res.json(customer);
     } catch (err) {
         res.status(500).json({ error: 'Failed to update customer' });

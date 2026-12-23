@@ -130,7 +130,7 @@ const InvoiceRow = ({ inv, user, onDelete, onDownload, onEdit, onView, currency,
                                     <div className="flex flex-col gap-1">
                                         <p className="text-sm font-bold text-slate-900">{inv.customer_name || t('pos.customer_name_default')}</p>
                                         {inv.customer_phone && <p className="text-xs text-slate-500 font-medium">Ph: {inv.customer_phone}</p>}
-                                        {inv.customer_email && <p className="text-xs text-slate-500 font-medium">Em: {inv.customer_email}</p>}
+                                        {inv.customer_address && <p className="text-xs text-slate-500 font-medium">{inv.customer_address}</p>}
                                     </div>
                                 </div>
                                 <div className="text-right space-y-2">
@@ -189,13 +189,24 @@ const InvoiceRow = ({ inv, user, onDelete, onDownload, onEdit, onView, currency,
                                         ))}
                                     </tbody>
                                     <tfoot className="bg-slate-50/50">
-                                        <tr>
-                                            <td colSpan={user?.shop?.country === 'IN' ? 4 : 3} className="px-6 py-4 text-right text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">{t('common.subtotal')}</td>
-                                            <td className="px-6 py-4 text-right text-sm font-black text-slate-900 tabular-nums">{formatCurrency(inv.subtotal, currency, true)}</td>
-                                        </tr>
+                                        {Number(inv.calculation_version || 1) >= 2 && inv.taxable_total !== undefined && inv.taxable_total !== null ? (
+                                            <tr>
+                                                <td colSpan={user?.shop?.country === 'IN' ? 4 : 3} className="px-6 py-4 text-right text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Taxable Value</td>
+                                                <td className="px-6 py-4 text-right text-sm font-black text-slate-900 tabular-nums">{formatCurrency(inv.taxable_total, currency, true)}</td>
+                                            </tr>
+                                        ) : (
+                                            <tr>
+                                                <td colSpan={user?.shop?.country === 'IN' ? 4 : 3} className="px-6 py-4 text-right text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">{t('common.subtotal')}</td>
+                                                <td className="px-6 py-4 text-right text-sm font-black text-slate-900 tabular-nums">{formatCurrency(inv.subtotal, currency, true)}</td>
+                                            </tr>
+                                        )}
                                         {parseFloat(inv.tax_total) > 0 && (
                                             <tr>
-                                                <td colSpan={user?.shop?.country === 'IN' ? 4 : 3} className="px-6 py-4 text-right text-[10px] font-black text-blue-400 uppercase tracking-[0.2em]">{user?.shop?.country === 'IN' ? 'GST' : 'VAT (5%)'}</td>
+                                                <td colSpan={user?.shop?.country === 'IN' ? 4 : 3} className="px-6 py-4 text-right text-[10px] font-black text-blue-400 uppercase tracking-[0.2em]">
+                                                    {user?.shop?.country === 'IN'
+                                                        ? (parseFloat(inv.igst_total || 0) > 0 ? 'IGST' : 'GST (CGST + SGST)')
+                                                        : 'VAT'}
+                                                </td>
                                                 <td className="px-6 py-4 text-right text-sm font-black text-blue-600 tabular-nums">+{formatCurrency(inv.tax_total, currency, true)}</td>
                                             </tr>
                                         )}
@@ -203,6 +214,14 @@ const InvoiceRow = ({ inv, user, onDelete, onDownload, onEdit, onView, currency,
                                             <tr>
                                                 <td colSpan={user?.shop?.country === 'IN' ? 4 : 3} className="px-6 py-4 text-right text-[10px] font-black text-emerald-400 uppercase tracking-[0.2em]">{t('common.discount')}</td>
                                                 <td className="px-6 py-4 text-right text-sm font-black text-emerald-600 tabular-nums">-{formatCurrency(inv.discount, currency, true)}</td>
+                                            </tr>
+                                        )}
+                                        {parseFloat(inv.round_off || 0) !== 0 && (
+                                            <tr>
+                                                <td colSpan={user?.shop?.country === 'IN' ? 4 : 3} className="px-6 py-4 text-right text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Round Off</td>
+                                                <td className="px-6 py-4 text-right text-sm font-black text-slate-700 tabular-nums">
+                                                    {parseFloat(inv.round_off) > 0 ? '+' : ''}{formatCurrency(inv.round_off, currency, true)}
+                                                </td>
                                             </tr>
                                         )}
                                         <tr className="bg-slate-900 text-white">
@@ -236,7 +255,15 @@ const Invoices = () => {
     const [viewingInvoice, setViewingInvoice] = useState(null);
 
     const currentPlan = user?.shop?.plan || 'free';
-    const isPremium = currentPlan === 'premium';
+    const isDemo = Boolean(user?.shop?.is_demo || user?.is_demo);
+    const demoUsage = user?.shop?.demo_usage || (isDemo ? {
+        is_demo: true,
+        used: Number(user?.shop?.demo_invoices_used || 0),
+        limit: Number(user?.shop?.demo_invoice_limit || 10),
+        remaining: Math.max(0, Number(user?.shop?.demo_invoice_limit || 10) - Number(user?.shop?.demo_invoices_used || 0)),
+        limit_reached: Number(user?.shop?.demo_invoices_used || 0) >= Number(user?.shop?.demo_invoice_limit || 10)
+    } : null);
+    const isPremium = !isDemo && currentPlan === 'premium';
     const currency = user?.shop?.currency || 'AED';
 
     const fetchInvoices = async () => {
@@ -375,8 +402,35 @@ const Invoices = () => {
                 </div>
             )}
 
+            {/* ── Demo Lifetime Invoice Allowance Banner ── */}
+            {isDemo && demoUsage && (
+                <div className={`border rounded-[2rem] p-5 flex flex-col md:flex-row items-center justify-between gap-4 shadow-sm print:hidden ${demoUsage.limit_reached ? 'bg-rose-50 border-rose-200' : 'bg-blue-50/60 border-blue-200'}`}>
+                    <div className="flex items-center gap-4">
+                        <div className="w-11 h-11 bg-white rounded-2xl shadow-sm flex items-center justify-center flex-shrink-0">
+                            <FileText className={`w-5 h-5 ${demoUsage.limit_reached ? 'text-rose-600' : 'text-blue-600'}`} />
+                        </div>
+                        <div>
+                            <h4 className="text-sm font-black text-slate-900 leading-tight">
+                                Demo Invoice Allowance · {demoUsage.used} / {demoUsage.limit} invoices used
+                            </h4>
+                            <p className="text-xs text-slate-600 font-semibold mt-0.5">
+                                {demoUsage.limit_reached
+                                    ? 'You have finalized all 10 demo invoices. Existing invoices remain viewable and downloadable; register a store account to continue billing.'
+                                    : `${demoUsage.remaining} invoice${demoUsage.remaining === 1 ? '' : 's'} remaining. Editing or voiding invoices does not reset this lifetime allowance.`}
+                            </p>
+                        </div>
+                    </div>
+                    <button
+                        onClick={() => setIsPricingModalOpen(true)}
+                        className="btn-primary whitespace-nowrap bg-slate-900 hover:bg-slate-800"
+                    >
+                        <Crown className="w-4 h-4 text-amber-300" /> Upgrade to Premium
+                    </button>
+                </div>
+            )}
+
             {/* ── History Retention Warning (Non-Premium) ── */}
-            {!isPremium && (
+            {!isPremium && !isDemo && (
                 <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-100 rounded-[2rem] p-6 flex flex-col md:flex-row items-center justify-between gap-6 shadow-sm print:hidden">
                     <div className="flex items-center gap-4">
                         <div className="w-12 h-12 bg-white rounded-2xl shadow-sm flex items-center justify-center flex-shrink-0">

@@ -37,7 +37,36 @@ const Invoice = sequelize.define('Invoice', {
         type: DataTypes.DECIMAL(12, 3),
         allowNull: false
     },
+    taxable_total: {
+        type: DataTypes.DECIMAL(12, 3),
+        allowNull: true // Explicit pre-tax net subtotal for calculation_version >= 2
+    },
+    item_discount_total: {
+        type: DataTypes.DECIMAL(12, 3),
+        allowNull: false,
+        defaultValue: 0
+    },
     tax_total: {
+        type: DataTypes.DECIMAL(12, 3),
+        allowNull: false,
+        defaultValue: 0
+    },
+    cgst_total: {
+        type: DataTypes.DECIMAL(12, 3),
+        allowNull: false,
+        defaultValue: 0
+    },
+    sgst_total: {
+        type: DataTypes.DECIMAL(12, 3),
+        allowNull: false,
+        defaultValue: 0
+    },
+    igst_total: {
+        type: DataTypes.DECIMAL(12, 3),
+        allowNull: false,
+        defaultValue: 0
+    },
+    round_off: {
         type: DataTypes.DECIMAL(12, 3),
         allowNull: false,
         defaultValue: 0
@@ -75,6 +104,20 @@ const Invoice = sequelize.define('Invoice', {
         type: DataTypes.DECIMAL(12, 3),
         allowNull: false,
         defaultValue: 0
+    },
+    discount_code: {
+        type: DataTypes.STRING(50),
+        allowNull: true
+    },
+    coupon_discount_amount: {
+        type: DataTypes.DECIMAL(12, 3),
+        allowNull: false,
+        defaultValue: 0
+    },
+    calculation_version: {
+        type: DataTypes.INTEGER,
+        allowNull: false,
+        defaultValue: 1 // 1 = legacy snapshots; 2 = product-wise minor-unit inclusive/exclusive engine
     },
     paid_amount: {
         type: DataTypes.DECIMAL(12, 3),

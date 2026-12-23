@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { X, Check, Crown, Star, Zap, Sparkles, Loader2 } from 'lucide-react';
+import { X, Check, Crown, Star, Zap, Sparkles, Loader2, ShieldAlert } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import RazorpayCheckout from './RazorpayCheckout';
 
@@ -79,16 +80,28 @@ const cardStyles = {
 };
 
 const PricingModal = ({ isOpen, onClose }) => {
-    const { user, setUser } = useAuth();
+    const { user, setUser, logout } = useAuth();
+    const navigate = useNavigate();
     const [upgrading, setUpgrading] = useState(null);
 
+    const isDemo = Boolean(user?.shop?.is_demo || user?.is_demo);
     const currentPlan = user?.shop?.plan || 'free';
     // Fallback detection: Check country, then currency, then default to AE
     const shopCountry = user?.shop?.country || (user?.shop?.currency === 'INR' ? 'IN' : user?.shop?.currency === 'KWD' ? 'KW' : 'AE');
     const isIndia = shopCountry === 'IN';
     const pricing = getPricing(shopCountry);
 
+    const handleDemoCreateAccount = () => {
+        logout();
+        onClose();
+        navigate('/login?mode=register');
+    };
+
     const handleUpgrade = async (planName) => {
+        if (isDemo) {
+            handleDemoCreateAccount();
+            return;
+        }
         if (planName === currentPlan) return;
         
         // Prevent Downgrade
@@ -168,6 +181,12 @@ const PricingModal = ({ isOpen, onClose }) => {
                     <p className="text-sm text-slate-400 font-medium mt-2 max-w-md mx-auto">
                         Unlock more features to accelerate your progress
                     </p>
+                    {isDemo && (
+                        <div className="mt-4 mx-auto max-w-xl p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-800 flex items-center justify-center gap-2">
+                            <ShieldAlert className="w-4 h-4 flex-shrink-0" />
+                            <span>Demo accounts cannot purchase subscriptions directly. Create your own store account to subscribe to Gold or Premium.</span>
+                        </div>
+                    )}
                 </div>
 
                 {/* Cards */}
@@ -227,8 +246,15 @@ const PricingModal = ({ isOpen, onClose }) => {
                                     ))}
                                 </ul>
 
-                                {/* CTA — Razorpay for India, mock API for others */}
-                                {isIndia && plan.style !== 'free' && plan.style !== currentPlan && planHierarchy[plan.style] > planHierarchy[currentPlan] ? (
+                                {/* CTA — Demo routes to registration; Razorpay for India; standard API for others */}
+                                {isDemo && plan.style !== 'free' ? (
+                                    <button
+                                        onClick={handleDemoCreateAccount}
+                                        className={`w-full py-3 rounded-xl text-sm font-black transition-all duration-200 flex items-center justify-center gap-2 ${style.btn}`}
+                                    >
+                                        Create Account to Upgrade
+                                    </button>
+                                ) : isIndia && plan.style !== 'free' && plan.style !== currentPlan && planHierarchy[plan.style] > planHierarchy[currentPlan] ? (
                                     <RazorpayCheckout
                                         plan={plan.style}
                                         onSuccess={() => setTimeout(onClose, 600)}

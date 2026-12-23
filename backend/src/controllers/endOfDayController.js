@@ -10,7 +10,12 @@ const getEndOfDay = async (req, res) => {
         const end = new Date(dateStr + 'T23:59:59.999Z');
 
         const invoices = await Invoice.findAll({
-            where: { shop_id, created_at: { [Op.between]: [start, end] } },
+            where: {
+                shop_id,
+                status: { [Op.in]: ['paid', 'partial'] },
+                lifecycle_status: { [Op.notIn]: ['voided', 'draft'] },
+                date: { [Op.between]: [start, end] }
+            },
             include: [{ model: InvoiceItem, as: 'items' }]
         });
 

@@ -33,6 +33,20 @@ const InvoiceItem = sequelize.define('InvoiceItem', {
         type: DataTypes.DECIMAL(12, 3),
         allowNull: false
     },
+    entered_unit_price: {
+        type: DataTypes.DECIMAL(12, 3),
+        allowNull: true // Exact rate entered by cashier (or final override price)
+    },
+    tax_pricing_mode: {
+        type: DataTypes.STRING(20),
+        allowNull: false,
+        defaultValue: 'exclusive' // 'inclusive' | 'exclusive' snapshot at sale time
+    },
+    is_rate_overridden: {
+        type: DataTypes.BOOLEAN,
+        allowNull: false,
+        defaultValue: false // True when cashier manually overrode rate during billing (always GST-inclusive)
+    },
     cost_price: {
         type: DataTypes.DECIMAL(12, 3),
         allowNull: false,
@@ -47,6 +61,11 @@ const InvoiceItem = sequelize.define('InvoiceItem', {
         allowNull: false
     },
     tax_amount: {
+        type: DataTypes.DECIMAL(12, 3),
+        allowNull: false,
+        defaultValue: 0
+    },
+    rcm_tax_amount: {
         type: DataTypes.DECIMAL(12, 3),
         allowNull: false,
         defaultValue: 0
@@ -73,6 +92,11 @@ const InvoiceItem = sequelize.define('InvoiceItem', {
         defaultValue: 'PCS'
     },
     discount: {
+        type: DataTypes.DECIMAL(12, 3),
+        allowNull: false,
+        defaultValue: 0
+    },
+    invoice_discount_allocated: {
         type: DataTypes.DECIMAL(12, 3),
         allowNull: false,
         defaultValue: 0

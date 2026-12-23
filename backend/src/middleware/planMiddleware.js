@@ -5,7 +5,8 @@ const { PLAN_HIERARCHY, PLAN_LIMITS, getPlanLimits } = require('../utils/planUti
  * Middleware: require minimum plan level
  * Usage: requirePlan('gold')
  */
-const requirePlan = (minPlan) => {
+const requirePlan = (minPlan, options = {}) => {
+    const { allowDemo = false } = options;
     return async (req, res, next) => {
         try {
             const shop = await Shop.findByPk(req.user.shop_id);
@@ -18,6 +19,13 @@ const requirePlan = (minPlan) => {
                     error: 'Account Suspended',
                     message: 'Access denied. Your shop is currently suspended.'
                 });
+            }
+
+            if (allowDemo && shop.is_demo) {
+                req.shopPlan = shop.plan;
+                req.isDemo = true;
+                req.planLimits = getPlanLimits(shop.plan);
+                return next();
             }
 
             const shopLevel = PLAN_HIERARCHY[shop.plan] || 0;

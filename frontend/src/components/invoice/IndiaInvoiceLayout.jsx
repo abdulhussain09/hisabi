@@ -46,6 +46,8 @@ const IndiaInvoiceLayout = ({ invoice, shop, calculation }) => {
 
     const invoiceDeclaration = invoice.declaration || shop?.invoice_declaration || 'We declare that this invoice shows the actual price of the goods described and that all particulars are true and correct.';
     const isPaid = (totals.due_amount || 0) <= 0;
+    const isInterState = meta?.is_intra_state === false || parseFloat(totals.igst_total || 0) > 0;
+    const isCreditNote = Boolean(invoice.is_credit_note || invoice.invoice_type === 'credit_note');
 
     return (
         <div className="w-[210mm] max-w-[210mm] min-h-[297mm] mx-auto bg-white box-border text-slate-900 font-sans shadow-lg print:shadow-none print:m-0 print:w-full print:max-w-none print:min-h-0 print:overflow-visible text-[10.5px] leading-snug overflow-hidden">
@@ -95,15 +97,29 @@ const IndiaInvoiceLayout = ({ invoice, shop, calculation }) => {
                     <span className="font-black text-slate-800 text-[10px] tracking-wide">GSTIN NO: {gstin}</span>
                 </div>
 
-                {/* Right: TAX INVOICE title + metadata card */}
+                {/* Right: TAX INVOICE / CREDIT NOTE title + metadata card */}
                 <div className="flex flex-col justify-center pr-7 pl-5 text-right min-w-[210px]">
-                    <h1 className="text-xl font-black text-[#024282] uppercase tracking-wide">TAX INVOICE</h1>
-                    <p className="text-[9px] font-bold text-slate-400 uppercase -mt-0.5">(GST INVOICE)</p>
+                    <h1 className="text-xl font-black text-[#024282] uppercase tracking-wide">
+                        {isCreditNote ? 'CREDIT NOTE' : 'TAX INVOICE'}
+                    </h1>
+                    <p className="text-[9px] font-bold text-slate-400 uppercase -mt-0.5">
+                        {isCreditNote ? '(GST CREDIT NOTE)' : '(GST INVOICE)'}
+                    </p>
                     <div className="mt-2 bg-blue-50/60 border border-blue-100 rounded-xl p-2.5 text-[10.5px] space-y-0.5 font-medium text-slate-700 text-left">
                         <div className="flex justify-between items-center gap-2">
-                            <span className="text-slate-500 font-semibold text-[10px]">Invoice No.</span>
-                            <span className="font-bold text-slate-900">: #{String(invoice.invoice_number || '1').padStart(4, '0')}</span>
+                            <span className="text-slate-500 font-semibold text-[10px]">
+                                {isCreditNote ? 'Credit Note No.' : 'Invoice No.'}
+                            </span>
+                            <span className="font-bold text-slate-900">
+                                : {isCreditNote ? (invoice.credit_note_number || `#${invoice.invoice_number}`) : `#${String(invoice.invoice_number || '1').padStart(4, '0')}`}
+                            </span>
                         </div>
+                        {isCreditNote && invoice.original_invoice_number && (
+                            <div className="flex justify-between items-center gap-2">
+                                <span className="text-slate-500 font-semibold text-[10px]">Ref Invoice No.</span>
+                                <span className="font-bold text-slate-900">: #{String(invoice.original_invoice_number).padStart(4, '0')}</span>
+                            </div>
+                        )}
                         <div className="flex justify-between items-center gap-2">
                             <span className="text-slate-500 font-semibold text-[10px]">Date</span>
                             <span className="font-bold text-slate-900">: {dateStr}</span>
@@ -164,12 +180,6 @@ const IndiaInvoiceLayout = ({ invoice, shop, calculation }) => {
                                     <span><span className="text-slate-400">Phone Number</span> : {customerPhone}</span>
                                 </p>
                             )}
-                            {customerEmail && (
-                                <p className="flex items-center justify-end gap-1.5">
-                                    <Mail className="w-3 h-3 text-slate-400" />
-                                    <span><span className="text-slate-400">Email</span> : {customerEmail}</span>
-                                </p>
-                            )}
                             <p className="flex items-center justify-end gap-1.5">
                                 <FileText className="w-3 h-3 text-slate-400" />
                                 <span><span className="text-slate-400">Customer GSTIN No :</span> {customerGstin || '—'}</span>
@@ -188,17 +198,21 @@ const IndiaInvoiceLayout = ({ invoice, shop, calculation }) => {
                                 <th className="py-2 px-2 text-left border-r border-[#1a5b9e]">Description of Goods / Services</th>
                                 <th className="py-2 px-1.5 text-center w-14 border-r border-[#1a5b9e]">Qty / Unit</th>
                                 <th className="py-2 px-1.5 text-right w-12 border-r border-[#1a5b9e]">MRP (₹)</th>
-                                <th className="py-2 px-1.5 text-right w-12 border-r border-[#1a5b9e]">Rate (₹)</th>
+                                <th className="py-2 px-1.5 text-right w-14 border-r border-[#1a5b9e]">Rate (₹)</th>
                                 <th className="py-2 px-1.5 text-right w-12 border-r border-[#1a5b9e]">Disc (₹)</th>
                                 <th className="py-2 px-1.5 text-right w-14 border-r border-[#1a5b9e]">Taxable (₹)</th>
                                 <th className="py-2 px-1.5 text-center w-10 border-r border-[#1a5b9e]">GST%</th>
-                                <th className="py-1 px-1 text-center w-24 border-r border-[#1a5b9e]" colSpan={2}>
-                                    <div className="border-b border-[#1a5b9e] pb-0.5 text-[8px]">Tax Amount (₹)</div>
-                                    <div className="grid grid-cols-2 pt-0.5 text-[7.5px]">
-                                        <span>CGST</span>
-                                        <span>SGST</span>
-                                    </div>
-                                </th>
+                                {isInterState ? (
+                                    <th className="py-2 px-1.5 text-right w-20 border-r border-[#1a5b9e]">IGST (₹)</th>
+                                ) : (
+                                    <th className="py-1 px-1 text-center w-24 border-r border-[#1a5b9e]" colSpan={2}>
+                                        <div className="border-b border-[#1a5b9e] pb-0.5 text-[8px]">Tax Amount (₹)</div>
+                                        <div className="grid grid-cols-2 pt-0.5 text-[7.5px]">
+                                            <span>CGST</span>
+                                            <span>SGST</span>
+                                        </div>
+                                    </th>
+                                )}
                                 <th className="py-2 px-1.5 text-right w-14">Total (₹)</th>
                             </tr>
                         </thead>
@@ -213,12 +227,23 @@ const IndiaInvoiceLayout = ({ invoice, shop, calculation }) => {
                                     </td>
                                     <td className="py-1.5 px-1.5 text-center font-medium border-r border-slate-100">{item.quantity} / {item.unit || 'Nos'}</td>
                                     <td className="py-1.5 px-1.5 text-right font-medium text-slate-500 border-r border-slate-100">{item.mrp ? parseFloat(item.mrp).toFixed(2) : '—'}</td>
-                                    <td className="py-1.5 px-1.5 text-right font-medium border-r border-slate-100">{parseFloat(item.unit_price).toFixed(2)}</td>
+                                    <td className="py-1.5 px-1.5 text-right font-medium border-r border-slate-100">
+                                        {parseFloat(item.entered_unit_price ?? item.unit_price).toFixed(2)}
+                                        {item.tax_pricing_mode === 'inclusive' && (
+                                            <span className="block text-[7.5px] font-bold text-slate-400">Incl. GST</span>
+                                        )}
+                                    </td>
                                     <td className="py-1.5 px-1.5 text-right font-medium text-slate-500 border-r border-slate-100">{parseFloat(item.discount || 0).toFixed(2)}</td>
                                     <td className="py-1.5 px-1.5 text-right font-bold text-slate-900 border-r border-slate-100">{parseFloat(item.taxable_amount).toFixed(2)}</td>
-                                    <td className="py-1.5 px-1.5 text-center font-medium border-r border-slate-100">{item.tax_rate ? `${Math.round(item.tax_rate * 100)}%` : '—'}</td>
-                                    <td className="py-1.5 px-1 text-right font-medium border-r border-slate-100 w-12">{item.cgst_amount > 0 ? parseFloat(item.cgst_amount).toFixed(2) : '—'}</td>
-                                    <td className="py-1.5 px-1 text-right font-medium border-r border-slate-100 w-12">{item.sgst_amount > 0 ? parseFloat(item.sgst_amount).toFixed(2) : '—'}</td>
+                                    <td className="py-1.5 px-1.5 text-center font-medium border-r border-slate-100">{item.tax_rate ? `${Number((item.tax_rate * 100).toFixed(2))}%` : '0%'}</td>
+                                    {isInterState ? (
+                                        <td className="py-1.5 px-1.5 text-right font-medium border-r border-slate-100 w-20">{item.igst_amount > 0 ? parseFloat(item.igst_amount).toFixed(2) : '—'}</td>
+                                    ) : (
+                                        <>
+                                            <td className="py-1.5 px-1 text-right font-medium border-r border-slate-100 w-12">{item.cgst_amount > 0 ? parseFloat(item.cgst_amount).toFixed(2) : '—'}</td>
+                                            <td className="py-1.5 px-1 text-right font-medium border-r border-slate-100 w-12">{item.sgst_amount > 0 ? parseFloat(item.sgst_amount).toFixed(2) : '—'}</td>
+                                        </>
+                                    )}
                                     <td className="py-1.5 px-1.5 text-right font-black text-slate-900">{parseFloat(item.line_total).toFixed(2)}</td>
                                 </tr>
                             ))}
@@ -258,18 +283,34 @@ const IndiaInvoiceLayout = ({ invoice, shop, calculation }) => {
                             <div className="p-2.5 space-y-1 text-slate-600 font-medium border-b border-slate-200">
                                 <div className="flex justify-between">
                                     <span>Subtotal</span>
-                                    <span className="font-bold text-slate-900">₹ {parseFloat(totals.gross_subtotal).toFixed(2)}</span>
+                                    <span className="font-bold text-slate-900">₹ {parseFloat(totals.gross_subtotal || 0).toFixed(2)}</span>
                                 </div>
-                                {parseFloat(totals.global_discount) > 0 && (
+                                {parseFloat(totals.total_line_discount || 0) > 0 && (
                                     <div className="flex justify-between">
-                                        <span>Discount</span>
-                                        <span className="font-bold text-red-600">₹ {parseFloat(totals.global_discount).toFixed(2)}</span>
+                                        <span>Item Discounts</span>
+                                        <span className="font-bold text-red-600">-₹ {parseFloat(totals.total_line_discount).toFixed(2)}</span>
                                     </div>
                                 )}
-                                {parseFloat(totals.round_off) !== 0 && (
+                                {parseFloat(totals.global_discount || 0) > 0 && (
+                                    <div className="flex justify-between">
+                                        <span>Invoice Discount</span>
+                                        <span className="font-bold text-red-600">-₹ {parseFloat(totals.global_discount).toFixed(2)}</span>
+                                    </div>
+                                )}
+                                <div className="flex justify-between pt-0.5 border-t border-slate-200/70">
+                                    <span>Taxable Value</span>
+                                    <span className="font-bold text-slate-900">₹ {parseFloat(totals.taxable_total || 0).toFixed(2)}</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span>Total GST</span>
+                                    <span className="font-bold text-slate-900">₹ {parseFloat(totals.tax_total || 0).toFixed(2)}</span>
+                                </div>
+                                {parseFloat(totals.round_off || 0) !== 0 && (
                                     <div className="flex justify-between">
                                         <span>Round Off</span>
-                                        <span className="font-bold text-slate-900">₹ {parseFloat(totals.round_off).toFixed(2)}</span>
+                                        <span className="font-bold text-slate-900">
+                                            {parseFloat(totals.round_off) > 0 ? '+' : ''}₹ {parseFloat(totals.round_off).toFixed(2)}
+                                        </span>
                                     </div>
                                 )}
                             </div>

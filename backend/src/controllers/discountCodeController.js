@@ -63,7 +63,15 @@ const validateCode = async (req, res) => {
     try {
         const { code, order_total } = req.body;
         const result = await DiscountCode.validate(code, req.user.shop_id, parseFloat(order_total || 0));
-        res.json(result);
+        const dc = result.code;
+        res.json({
+            valid: true,
+            discount_amount: result.discount_amount,
+            code: dc?.code || String(code || '').toUpperCase(),
+            tax_scope: dc?.tax_scope || 'pre_tax',
+            type: dc?.type,
+            value: dc?.value
+        });
     } catch (err) {
         res.status(400).json({ error: err.message });
     }
